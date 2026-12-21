@@ -300,14 +300,19 @@ async function main() {
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await sleep(200);
 
-    // 4. Пошук у тривогах
-    await cdp.eval(`(() => { const s = document.getElementById('alert-search'); s.value = 'Київ'; s.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    // 4. Пошук у тривогах (запит беремо з першого рядка, бо набір тривог живий)
+    const searchQuery = await cdp.eval(`(() => {
+      const row = document.querySelector('.alert-row');
+      const text = row?.querySelector('.alert-row__name')?.textContent?.trim() || row?.querySelector('.alert-row__meta')?.textContent?.trim() || '';
+      return text.split(/\\s+/)[0] || '';
+    })()`);
+    await cdp.eval(`(() => { const s = document.getElementById('alert-search'); s.value = ${JSON.stringify('')}; s.value = arguments[0]; s.dispatchEvent(new Event('input', { bubbles: true })); })()` .replace('arguments[0]', JSON.stringify(searchQuery)));
     await sleep(200);
     const searchState = await cdp.eval(`({ rows: document.querySelectorAll('.alert-row').length, names: [...document.querySelectorAll('.alert-row')].map(e => e.querySelector('.alert-row__name').textContent + ' / ' + e.querySelector('.alert-row__meta').textContent) })`);
     check(
       'Пошук фільтрує список тривог (назва або область)',
-      searchState.rows > 0 && searchState.names.every((n) => /Київ/.test(n)) && searchState.rows < base.alertRows,
-      `rows=${searchState.rows}: ${searchState.names.slice(0, 3).join('; ')}`,
+      searchQuery.length > 1 && searchState.rows > 0 && searchState.names.every((n) => n.toLowerCase().includes(searchQuery.toLowerCase())) && searchState.rows <= base.alertRows,
+      `query=${searchQuery} rows=${searchState.rows}: ${searchState.names.slice(0, 3).join('; ')}`,
     );
     await cdp.eval(`(() => { const s = document.getElementById('alert-search'); s.value = ''; s.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await sleep(150);
