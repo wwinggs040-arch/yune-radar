@@ -32,7 +32,7 @@ Catbox отдаёт `.html` как `text/plain` (защита от фишинг�
    При push Git попросит логин и **Personal Access Token** (Settings → Developer settings → Personal access tokens → Fine-grained tokens, доступ к репозиторию `yune-radar`). Пароль от аккаунта не подойдёт.
 
 2. **Создай сервис на Render:** [dashboard.render.com](https://dashboard.render.com) → **New** → **Blueprint** → выбери репозиторий `yune-radar`. Render сам прочитает `render.yaml` и создаст Web Service:
-   - Build: `npm ci && npm run build`
+   - Build: `npm ci --include=dev && npm run build`
    - Start: `npm start`
    - Plan: Free
    - Node: 22
