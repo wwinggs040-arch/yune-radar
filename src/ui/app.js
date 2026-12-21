@@ -1,0 +1,1391 @@
+import { createAlertNormalizer, createEmptyAlertsSnapshot, normalizeName } from '../core/alerts.js';
+import { AlertsService } from '../core/alerts-service.js';
+import { TracksService } from '../core/tracks-service.js';
+import { BallisticService } from '../core/ballistic-service.js';
+import { sortTracksForList } from '../core/tracks.js';
+import { MapView } from '../map/MapView.js';
+import { AlertNotifier, formatAlertNotificationBody } from './notify.js';
+import { patchKeyedList } from './keyed-list.js';
+import {
+  ALERT_LEVEL_META,
+  CITIES,
+  LANDMARKS,
+  SCOPE_LABELS,
+  TARGET_TYPES,
+  TARGET_TYPE_ORDER,
+  targetTypeMeta,
+} from '../data/meta.js';
+import { icon, targetStaticGlyph } from '../lib/icons.js';
+import {
+  escapeHtml,
+  formatBearing,
+  formatDurationSince,
+  formatKyivShort,
+  formatKyivTime,
+  formatRelative,
+  kyivParts,
+  pluralUk,
+} from '../lib/format.js';
+import { clamp } from '../lib/geo.js';
+
+const KYIV_DATE_FMT = new Intl.DateTimeFormat('uk-UA', {
+  timeZone: 'Europe/Kyiv',
+  day: 'numeric',
+  month: 'long',
+});
+
+const PLANE_SVG = `<svg class="icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2L17.8 19.2Z"/></svg>`;
+
+const $ = (id) => document.getElementById(id);
+
+// Одиночний HTML-файл (standalone) може вбудувати дані карти в window.__YUNE_EMBED__
+// і вказати власну базу API (наприклад, http://127.0.0.1:8787 для file://).
+const EMBED = typeof window !== 'undefined' && window.__YUNE_EMBED__ ? window.__YUNE_EMBED__ : null;
+const API_BASE = String(EMBED?.apiBase ?? '').replace(/\/+$/, '');
+const apiUrl = (path) => `${API_BASE}${path}`;
+
+const state = {
+  map: null,
+  mapReady: false,
+  normalizer: null,
+  alertsService: null,
+  tracksService: null,
+  ballisticService: null,
+  alerts: createEmptyAlertsSnapshot(),
+  tracks: null,
+  ballistic: null,
+  tab: 'alerts',
+  alertFilter: 'all',
+  alertQuery: '',
+  selectedAlertId: null,
+  selectedZoneId: null,
+  selectedTargetId: null,
+  typeFilters: null,
+  alertById: new Map(),
+  zoneEntryById: new Map(),
+};
+
+let notifier = null;
+let tooltipPinned = false;
+let pinnedSettlementKey = null;
+let tickerId = null;
+let refreshSpinTimer = null;
+
+/* ─────────────────────────── Іконки та дросельовані оновлення ─────────────────────────── */
+
+function hydrateIcons() {
+  document.querySelectorAll('[data-icon]').forEach((el) => {
+    const name = el.dataset.icon;
+    if (el.tagName === 'BUTTON') {
+      const label = el.getAttribute('title') || el.getAttribute('aria-label') || '';
+      el.innerHTML = `${icon(name, 18)}<span class="sr-only">${escapeHtml(label)}</span>`;
+    } else {
+      el.innerHTML = icon(name, 16);
+    }
+  });
+}
+
+function setButtonIcon(btn, name, label) {
+  btn.innerHTML = `${icon(name, 18)}<span class="sr-only">${escapeHtml(label)}</span>`;
+}
+
+function clearChildren(el) {
+  while (el.firstChild) el.removeChild(el.firstChild);
+}
+
+/* ─────────────────────────── Тултіп ─────────────────────────── */
+
+function positionTooltip(clientX, clientY) {
+  const el = $('tooltip');
+  const shell = $('map-shell');
+  if (el.hidden) return;
+  const rect = shell.getBoundingClientRect();
+  const ttRect = el.getBoundingClientRect();
+  const pad = 10;
+  let x = clientX - rect.left + 16;
+  let y = clientY - rect.top + 18;
+  if (x + ttRect.width > rect.width - pad) x = clientX - rect.left - ttRect.width - 16;
+  if (y + ttRect.height > rect.height - pad) y = clientY - rect.top - ttRect.height - 18;
+  x = clamp(x, pad, Math.max(pad, rect.width - ttRect.width - pad));
+  y = clamp(y, 58, Math.max(58, rect.height - ttRect.height - pad));
+  el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+}
+
+function showTooltip(html, clientX, clientY) {
+  const el = $('tooltip');
+  if (el.hidden || el._html !== html) {
+    el._html = html;
+    el.innerHTML = html;
+    el.hidden = false;
+    el.style.animation = 'none';
+    void el.offsetWidth;
+    el.style.animation = '';
+  }
+  positionTooltip(clientX, clientY);
+}
+
+function hideTooltip(force = false) {
+  const el = $('tooltip');
+  if (tooltipPinned && !force) return;
+  if (force) tooltipPinned = false;
+  el.hidden = true;
+}
+
+function zoneTooltipHtml(props) {
+  const snapshot = state.alerts;
+  const zoneState = snapshot.zones?.[props.id];
+  const level = zoneState?.level === 'red' || zoneState?.level === 'yellow' ? zoneState.level : 'none';
+  const entry = state.zoneEntryById.get(props.id) || null;
+  const meta = ALERT_LEVEL_META[level];
+  const now = Date.now();
+  const rows = [];
+  if (entry && level !== 'none') {
+    if (entry.scope === 'oblast') rows.push(['Охоплення', 'уся область']);
+    if (entry.startedAt) {
+      rows.push(['Триває', formatDurationSince(entry.startedAt, now)]);
+      rows.push(['Початок', formatKyivShort(entry.startedAt)]);
+    } else {
+      rows.push(['Початок', 'уточнюється']);
+    }
+    if (entry.alertLabel) rows.push(['Тип', entry.alertLabel]);
+  }
+  return `
+    <div class="tt">
+      <div class="tt__pill tt__pill--${level}"><i class="swatch swatch--${level === 'red' ? 'red' : level === 'yellow' ? 'yellow' : 'idle'}"></i>${escapeHtml(meta.label)}</div>
+      <div class="tt__title">${escapeHtml(props.name)}</div>
+      ${props.kind === 'raion' ? `<div class="tt__sub">${escapeHtml(props.oblast)}</div>` : ''}
+      ${
+        rows.length
+          ? `<div class="tt__rows" style="margin-top:8px">${rows
+              .map(([label, value]) => `<div class="tt__row"><span class="tt__label">${escapeHtml(label)}</span><span class="tt__value">${escapeHtml(value)}</span></div>`)
+              .join('')}</div>`
+          : ''
+      }
+      <div class="tt__hint">${escapeHtml(level === 'none' ? 'За даними джерела тривоги в цій зоні немає.' : meta.hint)}</div>
+    </div>`;
+}
+
+function targetTooltipHtml(track) {
+  const meta = targetTypeMeta(track.type);
+  const now = Date.now();
+  const rows = [];
+  rows.push(['Кількість', `${track.count} ${pluralUk(track.count, 'одиниця', 'одиниці', 'одиниць')}`]);
+  rows.push(['Напрямок', track.heading != null ? formatBearing(track.heading) : 'невідомий']);
+  if (track.speedKmh != null) rows.push(['Швидкість', `${Math.round(track.speedKmh)} км/год`]);
+  if (track.confidence != null) rows.push(['Впевненість', `${Math.round(track.confidence * 100)}%`]);
+  rows.push(['Тип сигналу', track.displayClass === 'region_signal' ? 'сигнал по регіону' : 'точкова ціль']);
+  if (track.trackState === 'extrapolated') rows.push(['Стан', 'екстраполяція']);
+  rows.push(['Оновлено', formatRelative(track.updatedAt, now)]);
+  if (track.firstSeenAt) rows.push(['Вперше', formatKyivShort(track.firstSeenAt)]);
+
+  const sources = track.sources.slice(0, 6);
+  const moreSources = track.sources.length - sources.length;
+
+  return `
+    <div class="tt" style="--tt-color:${meta.color}">
+      <div class="tt__head">
+        <span class="tt__glyph">${targetStaticGlyph(track.type, meta.color)}</span>
+        <div class="tt__heading">
+          <div class="tt__title">${escapeHtml(meta.label)}${track.count > 1 ? ` ×${track.count}` : ''}</div>
+          <div class="tt__sub">${escapeHtml(track.place)}${track.placeApprox ? ' (орієнтовно)' : ''}${track.regionLabel ? ` · ${escapeHtml(track.regionLabel)}` : ''}</div>
+        </div>
+      </div>
+      <div class="tt__pill tt__pill--target">${track.lowConfidence ? 'Орієнтовне положення' : 'Підтверджена ціль'}</div>
+      <div class="tt__rows">
+        ${rows.map(([label, value]) => `<div class="tt__row"><span class="tt__label">${escapeHtml(label)}</span><span class="tt__value">${escapeHtml(value)}</span></div>`).join('')}
+      </div>
+      ${
+        sources.length
+          ? `<div class="tt__sources">${sources.map((s) => `<span class="tt__source">${escapeHtml(s)}</span>`).join('')}${moreSources > 0 ? `<span class="tt__source">+${moreSources}</span>` : ''}</div>`
+          : ''
+      }
+      <div class="tt__hint">${
+        track.displayClass === 'region_signal'
+          ? 'Ціль локалізована за сигналом у регіоні — пунктирне коло показує можливу зону неточності.'
+          : 'Позиція звірена з кількох джерел. Маркер рухається лише між отриманими координатами.'
+      }</div>
+    </div>`;
+}
+
+function settlementTooltipHtml(place) {
+  const rows = [['Тип', place.kind]];
+  if (place.pop > 0) rows.push(['Населення', `≈ ${Math.round(place.pop).toLocaleString('uk-UA')}`]);
+  if (place.district) rows.push(['Район', place.district]);
+  if (place.oblast) rows.push(['Область', place.oblast]);
+  return `
+    <div class="tt">
+      <div class="tt__pill tt__pill--place">Населений пункт</div>
+      <div class="tt__title">${escapeHtml(place.name)}</div>
+      <div class="tt__rows" style="margin-top:6px">
+        ${rows.map(([label, value]) => `<div class="tt__row"><span class="tt__label">${escapeHtml(label)}</span><span class="tt__value">${escapeHtml(value)}</span></div>`).join('')}
+      </div>
+      <div class="tt__hint">Підписи з’являються з наближенням карти; дрібні села — на більшому зумі.</div>
+    </div>`;
+}
+
+/* ─────────────────────────── Тости ─────────────────────────── */
+
+function pushToast({ kind = 'info', iconName = 'info', title, text = '', timeout = 6500 }) {
+  const stack = $('toast-stack');
+  if (!stack) return;
+  const el = document.createElement('div');
+  el.className = `toast toast--${kind}`;
+  el.setAttribute('role', kind === 'danger' ? 'alert' : 'status');
+  el.innerHTML = `<span class="toast__icon">${icon(iconName, 18)}</span><div class="toast__body"><div class="toast__title"></div>${text ? '<div class="toast__text"></div>' : ''}</div><button class="toast__close" type="button" aria-label="Закрити">${icon('x', 14)}</button>`;
+  el.querySelector('.toast__title').textContent = title;
+  if (text) el.querySelector('.toast__text').textContent = text;
+  const close = () => {
+    if (!el.isConnected) return;
+    el.classList.add('is-leaving');
+    setTimeout(() => el.remove(), 280);
+  };
+  el.querySelector('.toast__close').addEventListener('click', close);
+  stack.appendChild(el);
+  while (stack.children.length > 4) stack.firstElementChild.remove();
+  if (timeout) setTimeout(close, timeout);
+}
+
+/* ─────────────────────────── Масштаб карти ─────────────────────────── */
+
+function zoomDetailLabel(k) {
+  if (k < 1.25) return 'огляд';
+  if (k < 1.9) return 'райони';
+  if (k < 2.6) return 'міста';
+  if (k < 3.5) return 'містечка';
+  return 'села';
+}
+
+function updateZoomReadout(k) {
+  const value = $('map-zoom-value');
+  const detail = $('map-zoom-detail');
+  if (value) value.textContent = `×${k < 9.95 ? k.toFixed(1) : Math.round(k)}`;
+  if (detail) detail.textContent = zoomDetailLabel(k);
+}
+
+/* ─────────────────────────── Статус, HUD, годинник ─────────────────────────── */
+
+function computeConnection() {
+  const a = state.alerts;
+  const t = state.tracks;
+  const aConn = a.connection || (a.hasData ? 'live' : 'connecting');
+  const tConn = t?.connection || 'connecting';
+  const anyData = Boolean(a.hasData || t?.hasData);
+  if (!anyData) {
+    if (a.error || t?.error) return 'offline';
+    return 'connecting';
+  }
+  if (aConn === 'offline' || tConn === 'offline' || aConn === 'stale' || tConn === 'stale' || a.stale || t?.stale) return 'stale';
+  if ((a.hasData || aConn === 'live') && (t?.hasData || tConn === 'live')) return 'live';
+  return 'connecting';
+}
+
+function refreshStatusUi() {
+  const conn = computeConnection();
+  const app = $('app');
+  app.dataset.connection = conn;
+
+  const pill = $('conn-status');
+  pill.dataset.state = conn;
+  const labels = {
+    live: 'LIVE',
+    stale: 'ЗАСТАРІЛІ',
+    offline: 'ОФЛАЙН',
+    connecting: 'З’ЄДНАННЯ',
+  };
+  $('conn-status-text').textContent = labels[conn];
+  pill.title =
+    conn === 'live'
+      ? 'Дані оновлюються в реальному часі'
+      : conn === 'stale'
+        ? 'Джерело тимчасово недоступне — показано останні відомі дані'
+        : conn === 'offline'
+          ? 'Немає зв’язку з джерелом даних'
+          : 'Підключення до джерела даних…';
+
+  const hud = $('map-hud');
+  const dot = $('hud-dot');
+  hud.classList.remove('is-live', 'is-stale', 'is-offline', 'is-connecting');
+  hud.classList.add(`is-${conn}`);
+  const title = $('hud-title');
+  const sub = $('hud-sub');
+
+  const a = state.alerts;
+  const t = state.tracks;
+  const fetchedCandidates = [a.fetchedAt, t?.fetchedAt].filter((v) => Number.isFinite(v) && v > 0);
+  const latest = fetchedCandidates.length ? Math.max(...fetchedCandidates) : null;
+
+  if (conn === 'connecting' || latest == null) {
+    title.textContent = 'ОЧІКУЄМО ДАНІ ДЖЕРЕЛА';
+    sub.textContent = 'перше підключення до RadarUA…';
+    dot.setAttribute('aria-hidden', 'true');
+    return;
+  }
+
+  const time = formatKyivTime(latest, true);
+  if (conn === 'live') {
+    title.textContent = `ОНОВЛЕНО О ${time}`;
+    sub.textContent = a.paused
+      ? 'автооновлення тривог призупинено джерелом · київський час'
+      : `${formatRelative(latest, Date.now())} · київський час · автооновлення`;
+  } else if (conn === 'stale') {
+    title.textContent = `ОСТАННІ ДАНІ О ${time}`;
+    sub.textContent = 'джерело тимчасово недоступне · показано останні відомі дані';
+  } else {
+    title.textContent = latest ? `НЕМАЄ ЗВ’ЯЗКУ · ДАНІ О ${time}` : 'НЕМАЄ ЗВ’ЯЗКУ З ДЖЕРЕЛОМ';
+    sub.textContent = 'повторна спроба підключення…';
+  }
+}
+
+function updateClock(now = Date.now()) {
+  const p = kyivParts(now);
+  const timeStr = `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}:${String(p.second).padStart(2, '0')}`;
+  const timeEl = $('clock-time');
+  if (timeEl.textContent !== timeStr) timeEl.textContent = timeStr;
+  const dateStr = `${KYIV_DATE_FMT.format(now)} · Київ`;
+  const dateEl = $('clock-date');
+  if (dateEl.textContent !== dateStr) dateEl.textContent = dateStr;
+}
+
+function refreshRelativeTexts(now = Date.now()) {
+  document.querySelectorAll('[data-since]').forEach((el) => {
+    const value = formatDurationSince(Number(el.dataset.since), now);
+    if (el.textContent !== value) el.textContent = value;
+  });
+  document.querySelectorAll('[data-relative]').forEach((el) => {
+    const value = formatRelative(Number(el.dataset.relative), now);
+    if (el.textContent !== value) el.textContent = value;
+  });
+  // «Триває …» у підказці, якщо вона відкрита й прив'язана до часу
+  const b = state.ballistic;
+  if (b?.active) {
+    $('ballistic-sub').textContent = b.updatedAt
+      ? `Оновлено ${formatRelative(b.updatedAt, now)} · негайно прямуйте в укриття!`
+      : 'Негайно прямуйте в укриття!';
+  }
+  refreshStatusUi();
+}
+
+function tick() {
+  const now = Date.now();
+  updateClock(now);
+  refreshRelativeTexts(now);
+}
+
+function startTicker() {
+  if (tickerId) clearInterval(tickerId);
+  tickerId = setInterval(tick, 1000);
+}
+
+/* ─────────────────────────── Статистика та вкладки ─────────────────────────── */
+
+function renderStats() {
+  const a = state.alerts;
+  const t = state.tracks;
+  const hasAlerts = Boolean(a.hasData);
+  const hasTracks = Boolean(t?.hasData);
+
+  $('stat-red-value').textContent = hasAlerts ? String(a.stats.entriesRed) : '—';
+  $('stat-yellow-value').textContent = hasAlerts ? String(a.stats.entriesYellow) : '—';
+  $('stat-targets-value').textContent = hasTracks ? String(t.stats.totalUnits) : '—';
+
+  $('stat-red-hint').textContent = hasAlerts
+    ? `${a.stats.redZones} ${pluralUk(a.stats.redZones, 'зона', 'зони', 'зон')} на карті`
+    : 'областей, районів, міст';
+  $('stat-yellow-hint').textContent = hasAlerts
+    ? `${a.stats.yellowZones} ${pluralUk(a.stats.yellowZones, 'зона', 'зони', 'зон')} на карті`
+    : 'попередження';
+  $('stat-targets-hint').textContent = hasTracks
+    ? `${t.stats.groups} ${pluralUk(t.stats.groups, 'група', 'групи', 'груп')} · ${t.stats.totalUnits} од.`
+    : 'групи · од.';
+
+  $('tab-count-alerts').textContent = hasAlerts ? String(a.stats.totalEntries) : '0';
+  $('tab-count-alerts').title = hasAlerts ? `${a.stats.entriesRed} червоних · ${a.stats.entriesYellow} жовтих` : '';
+  // Лічильник вкладки «Цілі» = кількість рядків (груп) у списку; велика цифра статистики = загальна кількість одиниць.
+  $('tab-count-targets').textContent = hasTracks ? String(t.stats.groups) : '0';
+  $('tab-count-targets').title = hasTracks ? `${t.stats.groups} груп · ${t.stats.totalUnits} цілей` : '';
+}
+
+function switchTab(tab, { focus = false } = {}) {
+  if (tab !== 'alerts' && tab !== 'targets') return;
+  state.tab = tab;
+  $('app').dataset.tab = tab;
+  for (const name of ['alerts', 'targets']) {
+    const isActive = name === tab;
+    const btn = $(`tab-${name}`);
+    btn.classList.toggle('is-active', isActive);
+    btn.setAttribute('aria-selected', String(isActive));
+    $(`panel-${name}`).hidden = !isActive;
+    if (isActive && focus) btn.focus({ preventScroll: true });
+  }
+}
+
+function setAlertFilter(filter) {
+  state.alertFilter = filter;
+  document.querySelectorAll('#alert-filter [data-filter]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.filter === filter);
+  });
+}
+
+/* ─────────────────────────── Тривоги: індекси та рендер ─────────────────────────── */
+
+function rebuildZoneEntryIndex() {
+  const snapshot = state.alerts;
+  state.alertById = new Map(snapshot.entries.map((entry) => [entry.id, entry]));
+  const index = new Map();
+  for (const entry of snapshot.entries) {
+    for (const zoneId of entry.zoneIds) {
+      const prev = index.get(zoneId);
+      if (!prev) {
+        index.set(zoneId, entry);
+      } else {
+        // Пріоритет: червоний рівень, далі конкретніша зона (район/місто)
+        const prevRank = prev.level === 'red' ? 2 : 1;
+        const nextRank = entry.level === 'red' ? 2 : 1;
+        const prevScope = prev.scope === 'raion' ? 2 : 1;
+        const nextScope = entry.scope === 'raion' ? 2 : 1;
+        if (nextRank > prevRank || (nextRank === prevRank && nextScope > prevScope)) index.set(zoneId, entry);
+      }
+    }
+  }
+  state.zoneEntryById = index;
+}
+
+function alertMetaText(entry) {
+  const place = entry.scope === 'oblast' ? 'Уся область' : entry.scope === 'city' ? 'Місто' : entry.oblast;
+  if (entry.level === 'yellow') return `${place} · попередження про загрозу`;
+  const typeText = entry.alertType === 'AIR' ? 'Повітряна тривога' : entry.alertLabel;
+  return `${place} · ${typeText}`;
+}
+
+function createAlertRow() {
+  const el = document.createElement('article');
+  el.className = 'alert-row';
+  el.tabIndex = 0;
+  el.setAttribute('role', 'button');
+  el.innerHTML = `
+    <span class="alert-row__bar" aria-hidden="true"></span>
+    <div class="alert-row__body">
+      <div class="alert-row__top">
+        <h3 class="alert-row__name"></h3>
+        <span class="pill"></span>
+      </div>
+      <div class="alert-row__meta"></div>
+      <div class="alert-row__foot">
+        <span class="alert-row__timer"></span>
+        <span class="alert-row__scope"></span>
+      </div>
+    </div>`;
+  const activate = () => {
+    const entry = state.alertById.get(el.dataset.key);
+    if (entry) selectAlert(entry);
+  };
+  el.addEventListener('click', activate);
+  el.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      activate();
+    }
+  });
+  return el;
+}
+
+function updateAlertRow(el, entry) {
+  const active = state.selectedAlertId === entry.id;
+  el.className = `alert-row alert-row--${entry.level}${active ? ' is-active' : ''}`;
+  el.setAttribute('aria-pressed', String(active));
+  el.dataset.entryId = entry.id;
+  el.querySelector('.alert-row__name').textContent = entry.name;
+
+  const pill = el.querySelector('.pill');
+  let pillText;
+  if (entry.level === 'red') {
+    pillText = entry.alertType === 'AIR' ? 'Тривога' : entry.alertLabel;
+  } else {
+    pillText = 'Жовтий рівень';
+  }
+  pill.textContent = pillText;
+  pill.className = `pill pill--${entry.level}`;
+  pill.title = entry.alertLabel || ALERT_LEVEL_META[entry.level].label;
+
+  el.querySelector('.alert-row__meta').textContent = alertMetaText(entry);
+
+  const timerEl = el.querySelector('.alert-row__timer');
+  if (Number.isFinite(entry.startedAt) && entry.startedAt > 0) {
+    if (timerEl.dataset.sinceKey !== String(entry.startedAt)) {
+      timerEl.dataset.sinceKey = String(entry.startedAt);
+      timerEl.innerHTML = `${icon('clock', 12)}<span data-since="${entry.startedAt}">${escapeHtml(formatDurationSince(entry.startedAt, Date.now()))}</span>`;
+    }
+    timerEl.classList.remove('alert-row__timer--muted');
+  } else {
+    delete timerEl.dataset.sinceKey;
+    timerEl.classList.add('alert-row__timer--muted');
+    timerEl.textContent = 'Час початку уточнюється';
+  }
+
+  const scopeEl = el.querySelector('.alert-row__scope');
+  scopeEl.textContent = SCOPE_LABELS[entry.scope] || 'район';
+}
+
+function renderAlertNote() {
+  const snap = state.alerts;
+  const note = $('alert-note');
+  let text = '';
+  let danger = false;
+  if (snap.paused) {
+    text = 'Автоматичне оновлення тривог призупинено джерелом — показано останні офіційні дані.';
+    danger = true;
+  } else if (snap.hasData && snap.stale) {
+    text = 'Джерело тривог тимчасово недоступне — показано останні отримані дані.';
+    danger = true;
+  } else if (snap.hasData && snap.stats.entriesYellow > 0) {
+    text = 'Жовтий рівень — попередження про можливу загрозу. Червоний — негайно в укриття.';
+  }
+  note.hidden = !text;
+  note.textContent = text;
+  note.classList.toggle('alert-note--danger', danger);
+}
+
+function listStateHtml({ variant = '', iconName = 'shield', title, text, action = null }) {
+  return `<div class="list-state ${variant}">
+    <span class="list-state__icon">${icon(iconName, 22)}</span>
+    <div class="list-state__title">${escapeHtml(title)}</div>
+    <div class="list-state__text">${escapeHtml(text)}</div>
+    ${action ? `<button class="btn" type="button" data-action="${escapeHtml(action.name)}">${escapeHtml(action.label)}</button>` : ''}
+  </div>`;
+}
+
+function renderAlerts() {
+  const snap = state.alerts;
+  const list = $('alert-list');
+  renderAlertNote();
+
+  if (!snap.hasData) {
+    if (snap.error) {
+      list.innerHTML = listStateHtml({
+        variant: 'list-state--danger',
+        iconName: 'alert',
+        title: 'Не вдалося отримати тривоги',
+        text: `${snap.error}. Перевірте з’єднання або спробуйте ще раз.`,
+        action: { name: 'retry-alerts', label: 'Спробувати ще раз' },
+      });
+    } else {
+      list.innerHTML = '<div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div>';
+    }
+    return;
+  }
+
+  const q = normalizeName(state.alertQuery);
+  const filtered = snap.entries.filter((entry) => {
+    if (state.alertFilter !== 'all' && entry.level !== state.alertFilter) return false;
+    if (!q) return true;
+    return normalizeName(entry.name).includes(q) || normalizeName(entry.oblast).includes(q);
+  });
+
+  if (!filtered.length) {
+    const hasAny = snap.entries.length > 0;
+    list.innerHTML = hasAny
+      ? listStateHtml({
+          variant: 'list-state--idle',
+          iconName: 'info',
+          title: 'Нічого не знайдено',
+          text: 'Спробуйте змінити фільтр або пошуковий запит.',
+          action: { name: 'reset-alert-filter', label: 'Скинути фільтри' },
+        })
+      : listStateHtml({
+          iconName: 'shield',
+          title: 'Тривог немає — все спокійно',
+          text: 'За даними RadarUA та UkraineAlarm активних тривог зараз немає. Yune на зв’язку ♡',
+        });
+    return;
+  }
+
+  patchKeyedList(list, filtered, {
+    key: (entry) => entry.id,
+    create: createAlertRow,
+    update: updateAlertRow,
+  });
+}
+
+function focusAlertRowInPanel(entryId) {
+  if (window.innerWidth <= 960) return;
+  const row = Array.from($('alert-list').children).find((el) => el.dataset.key === entryId);
+  row?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function ensureAlertVisible(entry) {
+  const q = normalizeName(state.alertQuery);
+  const matchesQuery = !q || normalizeName(entry.name).includes(q) || normalizeName(entry.oblast).includes(q);
+  const matchesFilter = state.alertFilter === 'all' || state.alertFilter === entry.level;
+  if (matchesQuery && matchesFilter) return;
+  setAlertFilter('all');
+  state.alertQuery = '';
+  const search = $('alert-search');
+  if (search.value) search.value = '';
+}
+
+function scrollMapIntoView() {
+  if (window.innerWidth <= 960) {
+    $('map-shell').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+function selectAlert(entry) {
+  state.selectedAlertId = entry.id;
+  state.selectedZoneId = entry.zoneId || null;
+  state.selectedTargetId = null;
+  state.map?.setSelectedTarget(null);
+  tooltipPinned = false;
+  pinnedSettlementKey = null;
+  hideTooltip(true);
+  if (state.mapReady) {
+    state.map.setSelectedZones(entry.zoneIds);
+    state.map.focusZones(entry.zoneIds);
+  }
+  renderAlerts();
+  focusAlertRowInPanel(entry.id);
+  scrollMapIntoView();
+}
+
+function clearZoneSelection() {
+  tooltipPinned = false;
+  pinnedSettlementKey = null;
+  hideTooltip(true);
+  const hadSelection = state.selectedZoneId || state.selectedAlertId;
+  state.selectedZoneId = null;
+  state.selectedAlertId = null;
+  state.map?.setSelectedZones([]);
+  if (hadSelection) renderAlerts();
+}
+
+/* ─────────────────────────── Цілі: фільтри та рендер ─────────────────────────── */
+
+function presentTypes() {
+  const stats = state.tracks?.stats?.byType || {};
+  return TARGET_TYPE_ORDER.filter((type) => (stats[type]?.units || 0) > 0);
+}
+
+function isTypeActive(type) {
+  return state.typeFilters === null || state.typeFilters.has(type);
+}
+
+function toggleTypeFilter(type) {
+  if (!type) {
+    state.typeFilters = null;
+  } else if (state.typeFilters === null) {
+    state.typeFilters = new Set([type]);
+  } else {
+    const next = new Set(state.typeFilters);
+    if (next.has(type)) next.delete(type);
+    else next.add(type);
+    const present = presentTypes();
+    const coversAll = present.length > 0 && present.every((t) => next.has(t));
+    state.typeFilters = next.size === 0 || coversAll ? null : next;
+  }
+  applyTypeFilters();
+}
+
+function applyTypeFilters() {
+  state.map?.setVisibleTypes(state.typeFilters);
+  renderTargetChips();
+  renderLayerbar();
+  renderTargets();
+}
+
+function chipInnerHtml(type, meta) {
+  return type ? `<span class="chip__glyph">${targetStaticGlyph(type, meta.color)}</span>` : '<span class="chip__dot"></span>';
+}
+
+function renderTargetChips() {
+  const container = $('target-chips');
+  const snap = state.tracks;
+  if (!snap?.hasData || snap.stats.totalUnits === 0) {
+    container.hidden = true;
+    container.innerHTML = '';
+    return;
+  }
+  container.hidden = false;
+  const types = presentTypes();
+  const allActive = state.typeFilters === null;
+  const parts = [
+    `<button class="chip chip--all${allActive ? ' is-active' : ''}" type="button" data-type="" aria-pressed="${allActive}" style="--chip-color:#ffffff">
+      <span class="chip__dot"></span><span>Усі</span><span class="chip__count">${snap.stats.totalUnits}</span>
+    </button>`,
+  ];
+  for (const type of types) {
+    const meta = TARGET_TYPES[type];
+    const units = snap.stats.byType[type]?.units || 0;
+    const active = allActive || state.typeFilters.has(type);
+    parts.push(
+      `<button class="chip${active ? ' is-active' : ''}" type="button" data-type="${type}" aria-pressed="${active}" style="--chip-color:${meta.color}" title="${escapeHtml(meta.description)}">
+        ${chipInnerHtml(type, meta)}<span>${escapeHtml(meta.short)}</span><span class="chip__count">${units}</span>
+      </button>`,
+    );
+  }
+  container.innerHTML = parts.join('');
+}
+
+function renderLayerbar() {
+  const container = $('layerbar-inner');
+  const snap = state.tracks;
+  if (!snap?.hasData || snap.stats.totalUnits === 0) {
+    container.innerHTML = '';
+    $('layerbar').hidden = true;
+    return;
+  }
+  $('layerbar').hidden = false;
+  const types = presentTypes();
+  const allActive = state.typeFilters === null;
+  const parts = [
+    `<button class="layer-chip is-all${allActive ? ' is-active' : ''}" type="button" data-type="" aria-pressed="${allActive}" style="--chip-color:#ffffff" title="Показати всі типи цілей">
+      <span class="layer-chip__dot"></span><span>Усі цілі</span><span class="layer-chip__count">${snap.stats.totalUnits}</span>
+    </button>`,
+  ];
+  for (const type of types) {
+    const meta = TARGET_TYPES[type];
+    const units = snap.stats.byType[type]?.units || 0;
+    const active = allActive || state.typeFilters.has(type);
+    parts.push(
+      `<button class="layer-chip${active ? ' is-active' : ''}${active ? '' : ' is-off'}" type="button" data-type="${type}" aria-pressed="${active}" style="--chip-color:${meta.color}" title="${escapeHtml(meta.label)}">
+        ${chipInnerHtml(type, meta).replace('chip__glyph', 'layer-chip__glyph')}<span>${escapeHtml(meta.short)}</span><span class="layer-chip__count">${units}</span>
+      </button>`,
+    );
+  }
+  container.innerHTML = parts.join('');
+}
+
+function createTargetRow() {
+  const el = document.createElement('article');
+  el.className = 'target-row';
+  el.tabIndex = 0;
+  el.setAttribute('role', 'button');
+  el.innerHTML = `
+    <div class="target-row__icon" aria-hidden="true"></div>
+    <div class="target-row__body">
+      <div class="target-row__top">
+        <h3 class="target-row__title"></h3>
+        <span class="target-row__bearing"></span>
+      </div>
+      <div class="target-row__place"></div>
+      <div class="target-row__meta"></div>
+    </div>`;
+  const activate = () => {
+    const track = state.tracks?.tracks?.find((t) => t.id === el.dataset.key);
+    if (track) selectTarget(track, { focusMap: true });
+  };
+  el.addEventListener('click', activate);
+  el.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      activate();
+    }
+  });
+  return el;
+}
+
+function updateTargetRow(el, track) {
+  const meta = targetTypeMeta(track.type);
+  const active = state.selectedTargetId === track.id;
+  el.className = `target-row target-row--${track.type}${active ? ' is-active' : ''}`;
+  el.style.setProperty('--row-color', meta.color);
+  el.setAttribute('aria-pressed', String(active));
+
+  const iconEl = el.querySelector('.target-row__icon');
+  if (iconEl.dataset.sig !== track.type) {
+    iconEl.dataset.sig = track.type;
+    iconEl.innerHTML = targetStaticGlyph(track.type, meta.color);
+  }
+
+  const titleEl = el.querySelector('.target-row__title');
+  const titleText = `${meta.label}${track.count > 1 ? `<span class="target-row__count">×${track.count}</span>` : ''}`;
+  if (titleEl.dataset.sig !== titleText) {
+    titleEl.dataset.sig = titleText;
+    titleEl.innerHTML = titleText;
+  }
+
+  const bearingEl = el.querySelector('.target-row__bearing');
+  let bearingText;
+  if (track.heading != null) {
+    bearingText = `${icon('compass', 11)} ${formatBearing(track.heading)}`;
+  } else {
+    bearingText = track.type === 'fpv' || track.type === 'unknown' ? 'без напрямку' : 'курс невідомий';
+  }
+  if (bearingEl.dataset.sig !== bearingText) {
+    bearingEl.dataset.sig = bearingText;
+    bearingEl.innerHTML = track.heading != null ? `<span style="display:inline-flex;align-items:center;gap:3px">${bearingText}</span>` : escapeHtml(bearingText);
+  }
+
+  const placeEl = el.querySelector('.target-row__place');
+  const placeHtml = `${icon('pin', 12)}<span>${escapeHtml(track.place)}${track.placeApprox ? ' <span class="target-row__approx">(орієнтовно)</span>' : ''}</span>${track.regionLabel ? `<span class="target-row__approx">· ${escapeHtml(track.regionLabel)}</span>` : ''}`;
+  if (placeEl.dataset.sig !== placeHtml) {
+    placeEl.dataset.sig = placeHtml;
+    placeEl.innerHTML = placeHtml;
+  }
+
+  const metaEl = el.querySelector('.target-row__meta');
+  const tags = [];
+  if (track.displayClass === 'region_signal') tags.push('<span class="tag tag--approx" title="Сигнал по регіону — положення орієнтовне">орієнтовно</span>');
+  if (track.trackState === 'extrapolated') tags.push('<span class="tag tag--extra" title="Екстрапольована позиція">екстраполяція</span>');
+  if (track.speedKmh != null) tags.push(`<span>${Math.round(track.speedKmh)} км/год</span>`);
+  const metaHtml = `${tags.join('')}<span data-relative="${track.updatedAt}">${escapeHtml(formatRelative(track.updatedAt, Date.now()))}</span>`;
+  if (metaEl.dataset.sig !== metaHtml) {
+    // data-relative оновлюється щосекунди, тому сигнатуру зберігаємо без часу
+    const sig = tags.join('');
+    if (metaEl.dataset.sig !== sig) {
+      metaEl.dataset.sig = sig;
+      metaEl.innerHTML = metaHtml;
+    }
+  }
+}
+
+function renderTargetNote() {
+  const snap = state.tracks;
+  const note = $('target-note');
+  let text = '';
+  let danger = false;
+  if (snap?.hasData && snap.stale) {
+    text = 'Джерело цілей тимчасово недоступне — показано останні отримані координати.';
+    danger = true;
+  } else if (snap?.hasData && snap.tracks.some((track) => track.lowConfidence)) {
+    text = 'Позначка «орієнтовно» — сигнал по регіону: положення цілі може бути неточним.';
+  }
+  note.hidden = !text;
+  note.textContent = text;
+  note.classList.toggle('target-note--danger', danger);
+}
+
+function renderTargets() {
+  const snap = state.tracks;
+  const list = $('target-list');
+  renderTargetNote();
+
+  if (!snap || !snap.hasData) {
+    if (snap?.error) {
+      list.innerHTML = listStateHtml({
+        variant: 'list-state--danger',
+        iconName: 'alert',
+        title: 'Не вдалося отримати цілі',
+        text: `${snap.error}. Спробуйте оновити дані трохи пізніше.`,
+        action: { name: 'retry-tracks', label: 'Спробувати ще раз' },
+      });
+    } else {
+      list.innerHTML = '<div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div>';
+    }
+    return;
+  }
+
+  const all = sortTracksForList(snap.tracks);
+  const filtered = state.typeFilters ? all.filter((track) => state.typeFilters.has(track.type)) : all;
+
+  if (!filtered.length) {
+    const hasAny = all.length > 0;
+    list.innerHTML = hasAny
+      ? listStateHtml({
+          variant: 'list-state--idle',
+          iconName: 'radar',
+          title: 'Немає цілей обраних типів',
+          text: 'Увімкніть інші типи цілей або покажіть усі.',
+          action: { name: 'reset-type-filter', label: 'Показати всі цілі' },
+        })
+      : listStateHtml({
+          variant: 'list-state--idle',
+          iconName: 'radar',
+          title: 'Цілей не виявлено',
+          text: 'За даними RadarUA, повітряних цілей над Україною зараз немає. Радар сканує небо 24/7.',
+        });
+    return;
+  }
+
+  patchKeyedList(list, filtered, {
+    key: (track) => track.id,
+    create: createTargetRow,
+    update: updateTargetRow,
+  });
+}
+
+function focusTargetRowInPanel(trackId) {
+  const row = Array.from($('target-list').children).find((el) => el.dataset.key === trackId);
+  if (row && window.innerWidth > 960) row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function selectTarget(track, { focusMap = false } = {}) {
+  if (state.selectedAlertId || state.selectedZoneId) {
+    state.selectedAlertId = null;
+    state.selectedZoneId = null;
+    state.map?.setSelectedZones([]);
+    renderAlerts();
+  }
+  state.selectedTargetId = track.id;
+  tooltipPinned = false;
+  pinnedSettlementKey = null;
+  hideTooltip(true);
+  state.map?.setSelectedTarget(track.id);
+  switchTab('targets');
+  // Якщо ціль прихована фільтром типів — показуємо всі типи, щоб рядок був у списку
+  if (state.typeFilters && !state.typeFilters.has(track.type)) {
+    state.typeFilters = null;
+    applyTypeFilters();
+  } else {
+    renderTargets();
+  }
+  focusTargetRowInPanel(track.id);
+  if (focusMap) {
+    state.map?.focusTrack(track);
+    scrollMapIntoView();
+  }
+}
+
+/* ─────────────────────────── Балістика ─────────────────────────── */
+
+function renderBallistic() {
+  const b = state.ballistic;
+  const banner = $('ballistic-banner');
+  if (!b?.active) {
+    banner.hidden = true;
+    return;
+  }
+  const isMig = b.kind === 'mig';
+  $('ballistic-icon').innerHTML = isMig ? PLANE_SVG : icon('rocket', 22);
+  $('ballistic-title').textContent = b.text || (isMig ? 'Зліт МіГ-31 — загроза балістики' : 'Загроза балістичного обстрілу');
+  $('ballistic-sub').textContent = b.updatedAt
+    ? `Оновлено ${formatRelative(b.updatedAt, Date.now())} · негайно прямуйте в укриття!`
+    : 'Негайно прямуйте в укриття!';
+  banner.hidden = false;
+}
+
+function handleBallisticActivated(next) {
+  notifier?.playSiren({ urgent: true });
+  notifier?.notify('Загроза балістики!', next.text || 'Загроза балістичного обстрілу. Негайно прямуйте в укриття!', { tag: 'yune-ballistic' });
+  pushToast({
+    kind: 'danger',
+    iconName: 'rocket',
+    title: 'Загроза балістики!',
+    text: next.text || 'Повітряна тривога — негайно прямуйте в укриття!',
+    timeout: 12000,
+  });
+}
+
+/* ─────────────────────────── Сповіщення про тривоги ─────────────────────────── */
+
+function handleNewRed(newRed, { allClear }) {
+  if (allClear) {
+    notifier?.playAllClear();
+    notifier?.notify('Відбій тривоги', 'Червоні тривоги скасовано. Можна залишити укриття, але будьте уважні.', { tag: 'yune-alerts' });
+    pushToast({ kind: 'success', iconName: 'shield', title: 'Відбій тривоги', text: 'Червоні тривоги скасовано.' });
+    return;
+  }
+  if (!newRed.length) return;
+  const names = newRed.map((entry) => entry.name);
+  notifier?.playSiren();
+  const title = newRed.length === 1 ? `Повітряна тривога: ${names[0]}` : `Нова тривога: ${newRed.length} ${pluralUk(newRed.length, 'зона', 'зони', 'зон')}`;
+  notifier?.notify(title, formatAlertNotificationBody(newRed, false), { tag: 'yune-alerts' });
+  const shown = names.slice(0, 4).join(', ');
+  const rest = names.length > 4 ? ` та ще ${names.length - 4}` : '';
+  pushToast({
+    kind: 'danger',
+    iconName: 'alert',
+    title: newRed.length === 1 ? 'Нова повітряна тривога' : `Нові тривоги: ${newRed.length}`,
+    text: `${shown}${rest}. Негайно прямуйте в укриття!`,
+    timeout: 10000,
+  });
+}
+
+/* ─────────────────────────── Оновлення стану від сервісів ─────────────────────────── */
+
+function onAlertsUpdate(snapshot) {
+  state.alerts = snapshot;
+  rebuildZoneEntryIndex();
+  if (state.mapReady) state.map.setAlerts(snapshot.zones);
+
+  if (state.selectedAlertId && !state.alertById.has(state.selectedAlertId)) {
+    state.selectedAlertId = null;
+    state.selectedZoneId = null;
+    state.map?.setSelectedZones([]);
+  } else if (state.selectedAlertId) {
+    // Тривога ще активна — синхронізуємо підсвічування зон (склад області міг змінитися)
+    const entry = state.alertById.get(state.selectedAlertId);
+    if (entry) state.map?.setSelectedZones(entry.zoneIds);
+  }
+  // Зона без тривоги теж може бути виділена кліком — не скидаємо її на кожному опитуванні.
+  // Прибираємо виділення лише якщо такої зони взагалі немає в довіднику.
+  if (state.selectedZoneId && state.normalizer && !state.normalizer.zoneById?.has?.(state.selectedZoneId)) {
+    state.selectedZoneId = null;
+    if (!state.selectedAlertId) state.map?.setSelectedZones([]);
+  }
+  renderAlerts();
+  renderStats();
+  refreshStatusUi();
+}
+
+function onTracksUpdate(snapshot) {
+  state.tracks = snapshot;
+  if (state.mapReady) state.map.setTracks(snapshot.hasData ? snapshot.tracks : []);
+  if (state.selectedTargetId && !snapshot.tracks.some((track) => track.id === state.selectedTargetId)) {
+    state.selectedTargetId = null;
+    state.map?.setSelectedTarget(null);
+  }
+  // Якщо увімкнені фільтри типів, а якийсь тип зник із даних — прибираємо його з фільтра;
+  // коли не залишилось жодного або вибрано всі наявні — показуємо всі цілі.
+  if (state.typeFilters) {
+    const present = presentTypes();
+    const presentSet = new Set(present);
+    const next = new Set([...state.typeFilters].filter((type) => presentSet.has(type)));
+    state.typeFilters = next.size === 0 || next.size === presentSet.size ? null : next;
+    state.map?.setVisibleTypes(state.typeFilters);
+  }
+  renderTargetChips();
+  renderLayerbar();
+  renderTargets();
+  renderStats();
+  refreshStatusUi();
+}
+
+function onBallisticUpdate(snapshot) {
+  state.ballistic = snapshot;
+  renderBallistic();
+  refreshStatusUi();
+}
+
+/* ─────────────────────────── Кнопки та події ─────────────────────────── */
+
+function updatePrefsUi() {
+  const soundBtn = $('btn-sound');
+  soundBtn.setAttribute('aria-pressed', String(notifier.soundEnabled));
+  setButtonIcon(soundBtn, notifier.soundEnabled ? 'volume' : 'volumeOff', notifier.soundEnabled ? 'Вимкнути звук сирени' : 'Увімкнути звук сирени');
+  soundBtn.title = notifier.soundEnabled ? 'Звук сирени увімкнено — вимкнути' : 'Увімкнути звук сирени';
+
+  const notifyBtn = $('btn-notify');
+  notifyBtn.setAttribute('aria-pressed', String(notifier.notificationsEnabled));
+  setButtonIcon(notifyBtn, notifier.notificationsEnabled ? 'bell' : 'bellOff', notifier.notificationsEnabled ? 'Вимкнути сповіщення браузера' : 'Увімкнути сповіщення браузера');
+  notifyBtn.title = notifier.notificationsEnabled ? 'Сповіщення браузера увімкнено — вимкнути' : 'Увімкнути сповіщення браузера';
+}
+
+function bindUi() {
+  // Вкладки
+  $('tab-alerts').addEventListener('click', () => switchTab('alerts'));
+  $('tab-targets').addEventListener('click', () => switchTab('targets'));
+
+  // Швидка статистика
+  $('stat-red').addEventListener('click', () => {
+    switchTab('alerts');
+    setAlertFilter('red');
+    renderAlerts();
+    $('panel').scrollTo({ top: $('panel-alerts').offsetTop - 80, behavior: 'smooth' });
+    if (window.innerWidth <= 960) $('panel-alerts').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  $('stat-yellow').addEventListener('click', () => {
+    switchTab('alerts');
+    setAlertFilter('yellow');
+    renderAlerts();
+    if (window.innerWidth <= 960) $('panel-alerts').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  $('stat-targets').addEventListener('click', () => {
+    switchTab('targets');
+    if (window.innerWidth <= 960) $('panel-targets').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
+  // Фільтр тривог
+  $('alert-filter').addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-filter]');
+    if (!btn) return;
+    setAlertFilter(btn.dataset.filter);
+    renderAlerts();
+  });
+  $('alert-search').addEventListener('input', (event) => {
+    state.alertQuery = event.target.value;
+    renderAlerts();
+  });
+
+  // Делеговані кліки у списках (кнопки станів)
+  $('alert-list').addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-action]');
+    if (!btn) return;
+    const action = btn.dataset.action;
+    if (action === 'retry-alerts' || action === 'retry-tracks') {
+      state.alertsService?.refreshNow();
+      state.tracksService?.refreshNow();
+    } else if (action === 'reset-alert-filter') {
+      setAlertFilter('all');
+      state.alertQuery = '';
+      $('alert-search').value = '';
+      renderAlerts();
+    }
+  });
+  $('target-list').addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-action]');
+    if (!btn) return;
+    if (btn.dataset.action === 'retry-tracks') {
+      state.tracksService?.refreshNow();
+    } else if (btn.dataset.action === 'reset-type-filter') {
+      state.typeFilters = null;
+      applyTypeFilters();
+    }
+  });
+
+  // Фільтри типів цілей (список і панель на карті)
+  $('target-chips').addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-type]');
+    if (!btn) return;
+    toggleTypeFilter(btn.dataset.type || null);
+  });
+  $('layerbar-inner').addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-type]');
+    if (!btn) return;
+    toggleTypeFilter(btn.dataset.type || null);
+  });
+
+  // Кнопки верхньої панелі
+  $('btn-sound').addEventListener('click', async () => {
+    const next = !notifier.soundEnabled;
+    await notifier.setSound(next);
+    updatePrefsUi();
+    pushToast(
+      next
+        ? { kind: 'info', iconName: 'volume', title: 'Звук сирени увімкнено', text: 'Короткий сигнал пролунає, коли з’явиться нова червона тривога або балістична загроза.' }
+        : { kind: 'info', iconName: 'volumeOff', title: 'Звук вимкнено', text: 'Ви й надалі бачитимете сповіщення на екрані.' },
+    );
+  });
+
+  $('btn-notify').addEventListener('click', async () => {
+    const next = !notifier.notificationsEnabled;
+    const result = await notifier.setNotifications(next);
+    updatePrefsUi();
+    if (!result.ok) {
+      pushToast({ kind: 'warning', iconName: 'bellOff', title: 'Сповіщення не увімкнено', text: result.reason || 'Немає дозволу на сповіщення.' });
+      return;
+    }
+    pushToast(
+      next
+        ? { kind: 'success', iconName: 'bell', title: 'Сповіщення браузера увімкнено', text: 'Ви отримаєте системне повідомлення про нову тривогу, відбій або балістичну загрозу.' }
+        : { kind: 'info', iconName: 'bellOff', title: 'Сповіщення браузера вимкнено' },
+    );
+  });
+
+  $('btn-refresh').addEventListener('click', () => {
+    const btn = $('btn-refresh');
+    btn.classList.add('is-spinning');
+    clearTimeout(refreshSpinTimer);
+    Promise.allSettled([state.alertsService?.refreshNow(), state.tracksService?.refreshNow(), state.ballisticService?.refreshNow()]).finally(() => {
+      refreshSpinTimer = setTimeout(() => btn.classList.remove('is-spinning'), 500);
+    });
+  });
+
+  // Керування картою
+  $('btn-zoom-in').addEventListener('click', () => state.map?.zoomBy(1.5));
+  $('btn-zoom-out').addEventListener('click', () => state.map?.zoomBy(1 / 1.5));
+  $('btn-home').addEventListener('click', () => {
+    state.map?.resetView();
+    clearZoneSelection();
+  });
+
+  // Гарячі клавіші
+  window.addEventListener('keydown', (event) => {
+    const target = event.target;
+    const typing = target instanceof HTMLElement && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+    if (event.key === 'Escape') {
+      clearZoneSelection();
+      return;
+    }
+    if (typing || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === '1') switchTab('alerts');
+    else if (event.key === '2') switchTab('targets');
+    else if (event.key === '+' || event.key === '=') state.map?.zoomBy(1.5);
+    else if (event.key === '-' || event.key === '_') state.map?.zoomBy(1 / 1.5);
+    else if (event.key === '0' || event.key === 'Home') {
+      event.preventDefault();
+      state.map?.resetView();
+    } else if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+      // Не перехоплюємо стрілки, коли фокус у панелі зі списками.
+      if (target instanceof HTMLElement && target.closest('.panel')) return;
+      event.preventDefault();
+      const step = event.shiftKey ? 200 : 96;
+      if (event.key === 'ArrowLeft') state.map?.panBy(step, 0);
+      else if (event.key === 'ArrowRight') state.map?.panBy(-step, 0);
+      else if (event.key === 'ArrowUp') state.map?.panBy(0, step);
+      else state.map?.panBy(0, -step);
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && state.mapReady) {
+      state.alertsService?.refreshNow();
+      state.tracksService?.refreshNow();
+      state.ballisticService?.refreshNow();
+    }
+  });
+  window.addEventListener('online', () => {
+    if (!state.mapReady) return;
+    state.alertsService?.refreshNow();
+    state.tracksService?.refreshNow();
+    state.ballisticService?.refreshNow();
+  });
+}
+
+/* ─────────────────────────── Запуск ─────────────────────────── */
+
+function showMapLoadError(error) {
+  const el = $('map-loading');
+  if (!el) return;
+  el.innerHTML = `<div class="map-loading__box">
+    <span class="list-state__icon" style="background:rgba(255,59,92,.12);color:#ff3b5c">${icon('alert', 22)}</span>
+    <strong style="color:#eef2fb;font-size:14px">Не вдалося завантажити карту</strong>
+    <span>${escapeHtml(error?.message || 'Помилка завантаження геометрії зон')}</span>
+    <button class="btn" type="button" id="btn-retry-geo">Спробувати ще раз</button>
+  </div>`;
+  $('btn-retry-geo')?.addEventListener('click', () => window.location.reload());
+}
+
+async function loadZones() {
+  if (EMBED?.zones) return EMBED.zones;
+  const response = await fetch('/data/zones.geojson', { headers: { Accept: 'application/geo+json, application/json' } });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const geo = await response.json();
+  if (!Array.isArray(geo?.features) || !geo.features.length) throw new Error('Порожній файл зон');
+  return geo;
+}
+
+async function loadSettlements() {
+  if (EMBED?.settlements) return EMBED.settlements;
+  try {
+    const response = await fetch('/data/settlements.json', { headers: { Accept: 'application/json' } });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    return data && Array.isArray(data.items) ? data : null;
+  } catch (error) {
+    // Без довідника населених пунктів карта працює: підписи міст лишаються.
+    console.warn('[YUNE RADAR] Довідник населених пунктів недоступний:', error?.message || error);
+    return null;
+  }
+}
+
+export async function startApp() {
+  hydrateIcons();
+  notifier = new AlertNotifier();
+  updatePrefsUi();
+
+  state.tracksService = null;
+  state.alerts = createEmptyAlertsSnapshot();
+  switchTab('alerts');
+  tick();
+  startTicker();
+  renderAlerts();
+  renderStats();
+  refreshStatusUi();
+
+  const [zonesResult, settlementsResult] = await Promise.allSettled([loadZones(), loadSettlements()]);
+  if (zonesResult.status === 'rejected') {
+    showMapLoadError(zonesResult.reason);
+    return;
+  }
+  const zonesGeo = zonesResult.value;
+  const settlements = settlementsResult.status === 'fulfilled' ? settlementsResult.value : null;
+
+  const zones = zonesGeo.features;
+  state.normalizer = createAlertNormalizer(zones);
+
+  const map = new MapView({
+    container: $('map-canvas'),
+    zones,
+    cities: CITIES,
+    landmarks: LANDMARKS,
+    settlements,
+    handlers: {
+      onSettlementHover: (place, event) => {
+        if (tooltipPinned) return;
+        showTooltip(settlementTooltipHtml(place), event.clientX, event.clientY);
+      },
+      onSettlementLeave: () => {
+        if (!tooltipPinned) hideTooltip();
+      },
+      onSettlementClick: (place, event) => {
+        // Тап/клік по населеному пункту закріплює підказку; повторний тап по ньому ж — закриває.
+        const key = `${place.name}|${place.lat}|${place.lon}`;
+        const sameOpen = tooltipPinned && !state.selectedZoneId && pinnedSettlementKey === key;
+        clearZoneSelection();
+        if (sameOpen) return;
+        tooltipPinned = true;
+        pinnedSettlementKey = key;
+        showTooltip(settlementTooltipHtml(place), event.clientX, event.clientY);
+      },
+      onZoomChange: (k) => updateZoomReadout(k),
+      onZoneHover: (props, event) => {
+        if (tooltipPinned) return;
+        showTooltip(zoneTooltipHtml(props), event.clientX, event.clientY);
+      },
+      onZoneLeave: () => {
+        if (!tooltipPinned) hideTooltip();
+      },
+      onZoneClick: (props, event) => {
+        state.selectedZoneId = props.id;
+        const entry = state.zoneEntryById.get(props.id) || null;
+        state.selectedAlertId = entry?.id || null;
+        tooltipPinned = true;
+        pinnedSettlementKey = null;
+        const highlight = entry ? entry.zoneIds : [props.id];
+        map.setSelectedZones(highlight);
+        map.focusZones(highlight);
+        if (entry) {
+          ensureAlertVisible(entry);
+          switchTab('alerts');
+          renderAlerts();
+          focusAlertRowInPanel(entry.id);
+        } else {
+          renderAlerts();
+        }
+        showTooltip(zoneTooltipHtml(props), event.clientX, event.clientY);
+      },
+      onBackgroundClick: () => {
+        clearZoneSelection();
+      },
+      onTargetHover: (track, event) => {
+        tooltipPinned = false;
+        showTooltip(targetTooltipHtml(track), event.clientX, event.clientY);
+      },
+      onTargetLeave: () => {
+        if (!tooltipPinned) hideTooltip();
+      },
+      onTargetClick: (track) => {
+        hideTooltip(true);
+        pinnedSettlementKey = null;
+        selectTarget(track, { focusMap: false });
+      },
+    },
+  });
+  state.map = map;
+  state.mapReady = true;
+  $('map-loading').hidden = true;
+
+  const alertsService = new AlertsService({
+    normalizer: state.normalizer,
+    onUpdate: onAlertsUpdate,
+    onNewRed: handleNewRed,
+    apiBase: API_BASE,
+  });
+  const tracksService = new TracksService({ onUpdate: onTracksUpdate, apiBase: API_BASE });
+  const ballisticService = new BallisticService({
+    onUpdate: onBallisticUpdate,
+    onActivated: handleBallisticActivated,
+    apiBase: API_BASE,
+  });
+  state.alertsService = alertsService;
+  state.tracksService = tracksService;
+  state.ballisticService = ballisticService;
+  state.tracks = tracksService.snapshot;
+  state.ballistic = ballisticService.snapshot;
+
+  bindUi();
+  renderAlerts();
+  renderTargets();
+  renderStats();
+  refreshStatusUi();
+
+  alertsService.start();
+  tracksService.start();
+  ballisticService.start();
+
+  // Невеличкий бонус для розробки/перевірки: доступитися до стану з консолі.
+  window.__YUNE_RADAR__ = {
+    state,
+    map,
+    services: { alertsService, tracksService, ballisticService },
+  };
+}
