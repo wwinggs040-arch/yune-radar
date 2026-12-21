@@ -44,6 +44,46 @@ const EMBED = typeof window !== 'undefined' && window.__YUNE_EMBED__ ? window.__
 const API_BASE = String(EMBED?.apiBase ?? '').replace(/\/+$/, '');
 const apiUrl = (path) => `${API_BASE}${path}`;
 
+const APP_VERSION = '1.1.0';
+const UI_STORAGE_KEY = 'yune-radar:ui:v1';
+const UI_THEMES = ['aurora', 'cyber', 'ember'];
+const TARGET_SIZE_SCALES = { s: 0.84, m: 1, l: 1.22 };
+const DEFAULT_UI_PREFS = {
+  theme: 'aurora',
+  targetSize: 'm',
+  trajectories: true,
+  settlements: true,
+  scan: true,
+  motion: true,
+};
+
+function loadUiPrefs() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(UI_STORAGE_KEY) || '{}');
+    if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_UI_PREFS };
+    return {
+      theme: UI_THEMES.includes(parsed.theme) ? parsed.theme : DEFAULT_UI_PREFS.theme,
+      targetSize: ['s', 'm', 'l'].includes(parsed.targetSize) ? parsed.targetSize : DEFAULT_UI_PREFS.targetSize,
+      trajectories: parsed.trajectories !== false,
+      settlements: parsed.settlements !== false,
+      scan: parsed.scan !== false,
+      motion: parsed.motion !== false,
+    };
+  } catch {
+    return { ...DEFAULT_UI_PREFS };
+  }
+}
+
+let uiPrefs = loadUiPrefs();
+
+function saveUiPrefs() {
+  try {
+    localStorage.setItem(UI_STORAGE_KEY, JSON.stringify(uiPrefs));
+  } catch {
+    /* приватний режим або переповнене сховище — не критично */
+  }
+}
+
 const state = {
   map: null,
   mapReady: false,
@@ -169,6 +209,7 @@ function targetTooltipHtml(track) {
   const meta = targetTypeMeta(track.type);
   const now = Date.now();
   const rows = [];
+  rows.push(['Модель', meta.model || meta.label]);
   rows.push(['Кількість', `${track.count} ${pluralUk(track.count, 'одиниця', 'одиниці', 'одиниць')}`]);
   rows.push(['Напрямок', track.heading != null ? formatBearing(track.heading) : 'невідомий']);
   if (track.speedKmh != null) rows.push(['Швидкість', `${Math.round(track.speedKmh)} км/год`]);
@@ -793,6 +834,7 @@ function updateTargetRow(el, track) {
   if (iconEl.dataset.sig !== track.type) {
     iconEl.dataset.sig = track.type;
     iconEl.innerHTML = targetStaticGlyph(track.type, meta.color);
+    iconEl.title = meta.model || meta.label;
   }
 
   const titleEl = el.querySelector('.target-row__title');
@@ -823,6 +865,7 @@ function updateTargetRow(el, track) {
 
   const metaEl = el.querySelector('.target-row__meta');
   const tags = [];
+  if (meta.model) tags.push(`<span class="tag tag--model" title="Модель цілі">${escapeHtml(meta.model)}</span>`);
   if (track.displayClass === 'region_signal') tags.push('<span class="tag tag--approx" title="Сигнал по регіону — положення орієнтовне">орієнтовно</span>');
   if (track.trackState === 'extrapolated') tags.push('<span class="tag tag--extra" title="Екстрапольована позиція">екстраполяція</span>');
   if (track.speedKmh != null) tags.push(`<span>${Math.round(track.speedKmh)} км/год</span>`);
@@ -1047,6 +1090,128 @@ function onBallisticUpdate(snapshot) {
 
 /* ─────────────────────────── Кнопки та події ─────────────────────────── */
 
+/* ─────────────────────────── Налаштування інтерфейсу ─────────────────────────── */
+
+function syncSettingsUi() {
+  document.querySelectorAll('[data-theme-option]').forEach((btn) => {
+    const active = btn.dataset.themeOption === uiPrefs.theme;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-checked', String(active));
+  });
+  document.querySelectorAll('[data-size-option]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.sizeOption === uiPrefs.targetSize);
+  });
+  document.querySelectorAll('[data-setting]').forEach((input) => {
+    const key = input.dataset.setting;
+    if (key in uiPrefs) input.checked = Boolean(uiPrefs[key]);
+  });
+  const soundInput = $('setting-sound');
+  if (soundInput && notifier) soundInput.checked = Boolean(notifier.soundEnabled);
+  const notifyInput = $('setting-notifications');
+  if (notifyInput && notifier) {
+    notifyInput.checked = Boolean(notifier.notificationsEnabled);
+    notifyInput.disabled = notifier.notificationsSupported === false;
+  }
+}
+
+function applyUiPrefs() {
+  document.documentElement.dataset.theme = uiPrefs.theme;
+  const app = $('app');
+  if (app) app.dataset.motion = uiPrefs.motion ? 'on' : 'off';
+  const shell = $('map-shell');
+  if (shell) shell.dataset.scan = uiPrefs.scan ? 'on' : 'off';
+  const svg = document.querySelector('.map-svg');
+  if (svg) {
+    svg.style.setProperty('--target-scale', String(TARGET_SIZE_SCALES[uiPrefs.targetSize] || 1));
+    svg.classList.toggle('is-hide-trajectories', !uiPrefs.trajectories);
+    svg.classList.toggle('is-hide-settlements', !uiPrefs.settlements);
+  }
+  syncSettingsUi();
+}
+
+function openSettings() {
+  const dialog = $('settings-dialog');
+  if (!dialog || dialog.open) return;
+  syncSettingsUi();
+  if (typeof dialog.showModal === 'function') dialog.showModal();
+  else dialog.setAttribute('open', '');
+  $('btn-settings')?.setAttribute('aria-expanded', 'true');
+  document.documentElement.classList.add('has-settings-open');
+}
+
+function closeSettings() {
+  const dialog = $('settings-dialog');
+  if (!dialog || !dialog.open) return;
+  if (typeof dialog.close === 'function') dialog.close();
+  else dialog.removeAttribute('open');
+}
+
+function setNotifierPref(key, value) {
+  uiPrefs[key] = Boolean(value);
+  applyUiPrefs();
+  saveUiPrefs();
+}
+
+async function toggleSound(next) {
+  await notifier.setSound(next);
+  updatePrefsUi();
+  pushToast(
+    next
+      ? { kind: 'info', iconName: 'volume', title: 'Звук сирени увімкнено', text: 'Короткий сигнал пролунає, коли з’явиться нова червона тривога або балістична загроза.' }
+      : { kind: 'info', iconName: 'volumeOff', title: 'Звук вимкнено', text: 'Ви й надалі бачитимете сповіщення на екрані.' },
+  );
+}
+
+async function toggleNotifications(next) {
+  const result = await notifier.setNotifications(next);
+  updatePrefsUi();
+  if (!result.ok) {
+    pushToast({ kind: 'warning', iconName: 'bellOff', title: 'Сповіщення не увімкнено', text: result.reason || 'Немає дозволу на сповіщення.' });
+    return;
+  }
+  pushToast(
+    next
+      ? { kind: 'success', iconName: 'bell', title: 'Сповіщення браузера увімкнено', text: 'Ви отримаєте системне повідомлення про нову тривогу, відбій або балістичну загрозу.' }
+      : { kind: 'info', iconName: 'bellOff', title: 'Сповіщення браузера вимкнено' },
+  );
+}
+
+/* ─────────────────────────── Повноекранний режим ─────────────────────────── */
+
+function fullscreenElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement || null;
+}
+
+function supportsFullscreen() {
+  const el = document.documentElement;
+  return Boolean(el && (typeof el.requestFullscreen === 'function' || typeof el.webkitRequestFullscreen === 'function'));
+}
+
+function updateFullscreenButton() {
+  const btn = $('btn-fullscreen');
+  if (!btn) return;
+  const active = Boolean(fullscreenElement());
+  setButtonIcon(btn, active ? 'minimize' : 'maximize', active ? 'Вийти з повного екрана' : 'На весь екран');
+  btn.title = active ? 'Вийти з повного екрана' : 'На весь екран';
+  btn.setAttribute('aria-pressed', String(active));
+}
+
+async function toggleFullscreen() {
+  const shell = $('map-shell');
+  try {
+    if (fullscreenElement()) {
+      if (document.exitFullscreen) await document.exitFullscreen();
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+    } else if (shell?.requestFullscreen) {
+      await shell.requestFullscreen();
+    } else if (shell?.webkitRequestFullscreen) {
+      shell.webkitRequestFullscreen();
+    }
+  } catch {
+    pushToast({ kind: 'warning', iconName: 'info', title: 'Повний екран недоступний', text: 'Браузер не дозволив перейти в повноекранний режим.' });
+  }
+}
+
 function updatePrefsUi() {
   const soundBtn = $('btn-sound');
   soundBtn.setAttribute('aria-pressed', String(notifier.soundEnabled));
@@ -1057,9 +1222,68 @@ function updatePrefsUi() {
   notifyBtn.setAttribute('aria-pressed', String(notifier.notificationsEnabled));
   setButtonIcon(notifyBtn, notifier.notificationsEnabled ? 'bell' : 'bellOff', notifier.notificationsEnabled ? 'Вимкнути сповіщення браузера' : 'Увімкнути сповіщення браузера');
   notifyBtn.title = notifier.notificationsEnabled ? 'Сповіщення браузера увімкнено — вимкнути' : 'Увімкнути сповіщення браузера';
+  syncSettingsUi();
 }
 
 function bindUi() {
+  // Налаштування
+  const settingsDialog = $('settings-dialog');
+  $('btn-settings').addEventListener('click', openSettings);
+  $('settings-close').addEventListener('click', closeSettings);
+  settingsDialog.addEventListener('close', () => {
+    $('btn-settings')?.setAttribute('aria-expanded', 'false');
+    document.documentElement.classList.remove('has-settings-open');
+  });
+  settingsDialog.addEventListener('cancel', () => {
+    // Нативний Escape закриє діалог; прибираємо клас одразу.
+    document.documentElement.classList.remove('has-settings-open');
+  });
+  settingsDialog.addEventListener('click', (event) => {
+    if (event.target === settingsDialog) closeSettings();
+  });
+  $('theme-picker').addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-theme-option]');
+    if (!btn) return;
+    uiPrefs.theme = btn.dataset.themeOption;
+    applyUiPrefs();
+    saveUiPrefs();
+  });
+  $('target-size-picker').addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-size-option]');
+    if (!btn) return;
+    uiPrefs.targetSize = btn.dataset.sizeOption;
+    applyUiPrefs();
+    saveUiPrefs();
+  });
+  settingsDialog.querySelectorAll('[data-setting]').forEach((input) => {
+    input.addEventListener('change', () => {
+      const key = input.dataset.setting;
+      if (!(key in uiPrefs)) return;
+      uiPrefs[key] = input.checked;
+      applyUiPrefs();
+      saveUiPrefs();
+    });
+  });
+  $('setting-sound').addEventListener('change', (event) => toggleSound(event.target.checked));
+  $('setting-notifications').addEventListener('change', (event) => toggleNotifications(event.target.checked));
+  $('settings-reset').addEventListener('click', () => {
+    uiPrefs = { ...DEFAULT_UI_PREFS };
+    applyUiPrefs();
+    saveUiPrefs();
+    pushToast({ kind: 'info', iconName: 'refresh', title: 'Налаштування скинуто', text: 'Вигляд і карта повернулися до стандартних.' });
+  });
+
+  // Повноекранний режим
+  const fullscreenBtn = $('btn-fullscreen');
+  if (supportsFullscreen()) {
+    fullscreenBtn.addEventListener('click', toggleFullscreen);
+    document.addEventListener('fullscreenchange', updateFullscreenButton);
+    document.addEventListener('webkitfullscreenchange', updateFullscreenButton);
+    updateFullscreenButton();
+  } else {
+    fullscreenBtn.hidden = true;
+  }
+
   // Вкладки
   $('tab-alerts').addEventListener('click', () => switchTab('alerts'));
   $('tab-targets').addEventListener('click', () => switchTab('targets'));
@@ -1134,31 +1358,8 @@ function bindUi() {
   });
 
   // Кнопки верхньої панелі
-  $('btn-sound').addEventListener('click', async () => {
-    const next = !notifier.soundEnabled;
-    await notifier.setSound(next);
-    updatePrefsUi();
-    pushToast(
-      next
-        ? { kind: 'info', iconName: 'volume', title: 'Звук сирени увімкнено', text: 'Короткий сигнал пролунає, коли з’явиться нова червона тривога або балістична загроза.' }
-        : { kind: 'info', iconName: 'volumeOff', title: 'Звук вимкнено', text: 'Ви й надалі бачитимете сповіщення на екрані.' },
-    );
-  });
-
-  $('btn-notify').addEventListener('click', async () => {
-    const next = !notifier.notificationsEnabled;
-    const result = await notifier.setNotifications(next);
-    updatePrefsUi();
-    if (!result.ok) {
-      pushToast({ kind: 'warning', iconName: 'bellOff', title: 'Сповіщення не увімкнено', text: result.reason || 'Немає дозволу на сповіщення.' });
-      return;
-    }
-    pushToast(
-      next
-        ? { kind: 'success', iconName: 'bell', title: 'Сповіщення браузера увімкнено', text: 'Ви отримаєте системне повідомлення про нову тривогу, відбій або балістичну загрозу.' }
-        : { kind: 'info', iconName: 'bellOff', title: 'Сповіщення браузера вимкнено' },
-    );
-  });
+  $('btn-sound').addEventListener('click', () => toggleSound(!notifier.soundEnabled));
+  $('btn-notify').addEventListener('click', () => toggleNotifications(!notifier.notificationsEnabled));
 
   $('btn-refresh').addEventListener('click', () => {
     const btn = $('btn-refresh');
@@ -1179,6 +1380,7 @@ function bindUi() {
 
   // Гарячі клавіші
   window.addEventListener('keydown', (event) => {
+    if ($('settings-dialog')?.open) return;
     const target = event.target;
     const typing = target instanceof HTMLElement && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
     if (event.key === 'Escape') {
@@ -1186,6 +1388,13 @@ function bindUi() {
       return;
     }
     if (typing || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === 'f' || event.key === 'F') {
+      if (supportsFullscreen()) {
+        event.preventDefault();
+        toggleFullscreen();
+      }
+      return;
+    }
     if (event.key === '1') switchTab('alerts');
     else if (event.key === '2') switchTab('targets');
     else if (event.key === '+' || event.key === '=') state.map?.zoomBy(1.5);
@@ -1260,6 +1469,8 @@ async function loadSettlements() {
 export async function startApp() {
   hydrateIcons();
   notifier = new AlertNotifier();
+  uiPrefs = loadUiPrefs();
+  applyUiPrefs();
   updatePrefsUi();
 
   state.tracksService = null;
@@ -1353,6 +1564,7 @@ export async function startApp() {
   state.map = map;
   state.mapReady = true;
   $('map-loading').hidden = true;
+  applyUiPrefs();
 
   const alertsService = new AlertsService({
     normalizer: state.normalizer,
@@ -1387,5 +1599,9 @@ export async function startApp() {
     state,
     map,
     services: { alertsService, tracksService, ballisticService },
+    version: APP_VERSION,
+    get uiPrefs() {
+      return { ...uiPrefs };
+    },
   };
 }

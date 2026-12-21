@@ -640,7 +640,7 @@ export class MapView {
 
     for (const entry of this._targets.values()) {
       if (entry.el.style.display === 'none' || entry._sx == null) continue;
-      addBox(entry._sx - 15, entry._sy - 15, entry._sx + 15, entry._sy + 15, 0);
+      addBox(entry._sx - 18, entry._sy - 18, entry._sx + 18, entry._sy + 18, 0);
     }
 
     let used = 0;
@@ -973,6 +973,17 @@ export class MapView {
     inner.setAttribute('class', 'target__inner');
     g.appendChild(inner);
 
+    // Темна підкладка під моделлю: силует читається навіть на яскраво-червоних зонах.
+    const plate = document.createElementNS(SVG_NS, 'circle');
+    plate.setAttribute('class', 'target__plate');
+    plate.setAttribute('r', '13.5');
+    inner.appendChild(plate);
+
+    const halo = document.createElementNS(SVG_NS, 'circle');
+    halo.setAttribute('class', 'target__halo');
+    halo.setAttribute('r', '21');
+    inner.appendChild(halo);
+
     const pulse = document.createElementNS(SVG_NS, 'circle');
     pulse.setAttribute('class', 'target__pulse');
     inner.appendChild(pulse);
@@ -1013,8 +1024,10 @@ export class MapView {
       track,
       el: g,
       inner,
+      halo,
       pulse,
       ring,
+      plate,
       body,
       glyph,
       badge,

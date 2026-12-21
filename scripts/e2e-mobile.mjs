@@ -200,6 +200,45 @@ await send('Page.captureScreenshot', { format: 'png' }).then((r) => fs.writeFile
 const panelInfo = await evaluate(`(() => { const p = document.getElementById('panel').getBoundingClientRect(); return { top: Math.round(p.top), width: Math.round(p.width), overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth, hero: !!document.querySelector('.hero__img') }; })()`);
 check('iPhone: панель со списками и артом доступна под картой', panelInfo.width > 300 && panelInfo.overflowX === 0 && panelInfo.hero, JSON.stringify(panelInfo));
 
+// ── Налаштування на iPhone ───────────────────────────────────────────────
+await evaluate(`document.getElementById('btn-settings').click()`);
+await sleep(450);
+const settingsMobile = await evaluate(`(() => {
+  const dialog = document.getElementById('settings-dialog');
+  const card = dialog.querySelector('.settings__card').getBoundingClientRect();
+  const body = dialog.querySelector('.settings__body');
+  const foot = dialog.querySelector('.settings__foot').getBoundingClientRect();
+  return {
+    open: dialog.open,
+    left: Math.round(card.left), right: Math.round(card.right), top: Math.round(card.top), bottom: Math.round(card.bottom),
+    vw: window.innerWidth, vh: window.innerHeight,
+    overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    dev: dialog.querySelector('.dev-card__name')?.textContent,
+    scrollable: body.scrollHeight > body.clientHeight,
+    footVisible: foot.bottom <= window.innerHeight + 1 && foot.top >= 0,
+    themes: dialog.querySelectorAll('[data-theme-option]').length,
+  };
+})()`);
+console.log('mobile settings:', JSON.stringify(settingsMobile));
+check(
+  'iPhone: налаштування відкриваються й уміщаються в екран із розробником wwingg4',
+  settingsMobile.open && settingsMobile.left >= 0 && settingsMobile.right <= settingsMobile.vw && settingsMobile.top >= 0 && settingsMobile.bottom <= settingsMobile.vh && settingsMobile.overflowX === 0 && settingsMobile.dev === 'wwingg4' && settingsMobile.footVisible,
+  JSON.stringify(settingsMobile),
+);
+check('iPhone: вміст налаштувань прокручується, є 3 теми', settingsMobile.scrollable && settingsMobile.themes === 3);
+await send('Page.captureScreenshot', { format: 'png' }).then((r) => fs.writeFile(path.join(OUT, 'iphone-6-settings.png'), Buffer.from(r.result.data, 'base64')));
+await evaluate(`document.querySelector('.settings__body').scrollTo({ top: 9999 })`);
+await sleep(250);
+await send('Page.captureScreenshot', { format: 'png' }).then((r) => fs.writeFile(path.join(OUT, 'iphone-7-settings-about.png'), Buffer.from(r.result.data, 'base64')));
+await evaluate(`document.querySelector('[data-theme-option="ember"]').click()`);
+await sleep(250);
+const mobileTheme = await evaluate(`({ theme: document.documentElement.dataset.theme, accent: getComputedStyle(document.documentElement).getPropertyValue('--accent-a').trim() })`);
+check('iPhone: тема «Захід» перемикається тапом', mobileTheme.theme === 'ember' && mobileTheme.accent === '#ffb020', JSON.stringify(mobileTheme));
+await evaluate(`document.getElementById('settings-reset').click(); document.getElementById('settings-close').click();`);
+await sleep(350);
+const mobileClosed = await evaluate(`({ open: document.getElementById('settings-dialog').open, theme: document.documentElement.dataset.theme })`);
+check('iPhone: налаштування закриваються, скидання працює', !mobileClosed.open && mobileClosed.theme === 'aurora', JSON.stringify(mobileClosed));
+
 check('iPhone: нет ошибок в консоли', errors.length === 0, errors.slice(0, 3).join(' | '));
 const failed = results.filter((r) => !r.ok);
 console.log(`\nИтог iPhone-эмуляции: ${results.length - failed.length}/${results.length}`);

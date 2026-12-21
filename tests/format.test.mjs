@@ -184,7 +184,7 @@ test('іконки: статичні гліфи та іконки інтерфе
     const markup = targetGlyphMarkup(type, true);
     assert.ok(markup.length > 20);
   }
-  for (const name of ['volume', 'volumeOff', 'bell', 'bellOff', 'clock', 'shield', 'alert', 'info', 'radar', 'rocket', 'pin', 'compass', 'x', 'refresh']) {
+  for (const name of ['volume', 'volumeOff', 'bell', 'bellOff', 'clock', 'shield', 'alert', 'info', 'radar', 'rocket', 'pin', 'compass', 'x', 'refresh', 'sliders', 'palette', 'maximize', 'minimize', 'heart', 'code', 'sparkles', 'eye', 'wifi']) {
     const svg = icon(name, 18);
     assert.match(svg, /^<svg /, `іконка ${name}`);
     assert.match(svg, /<\/svg>$/, `іконка ${name}`);
@@ -203,8 +203,14 @@ test('гліфи без курсу: відомий тип не підміняє�
     seen.add(neutral);
   }
   // Регресія: Shahed без відомого курсу (нейтральний) — це дельта-крило, а не зірка unknown.
-  assert.match(targetGlyphMarkup('shahed', false), /M0 -10\.5 L13\.2 8\.2/);
-  assert.match(targetGlyphMarkup('shahed', true), /M0 -15 C1\.8 -10\.4/, 'Shahed з курсом — напрямний силует');
+  assert.match(targetGlyphMarkup('shahed', false), /M0 -13 L3\.7 -4\.2 L15\.3 8\.8/);
+  assert.match(targetGlyphMarkup('shahed', true), /M0 -17\.2 C1\.5 -13/, 'Shahed з курсом — напрямний силует');
+  // Моделі з курсом мають полум’я двигуна та акценти, а FPV — раму й мотори.
+  for (const type of ['shahed', 'ballist', 'raketa', 'kab']) {
+    assert.match(targetGlyphMarkup(type, true), /target-glyph__flame/, `${type}: полум’я двигуна`);
+  }
+  assert.match(targetGlyphMarkup('fpv', false), /target-glyph__arm/, 'FPV: промені рами');
+  assert.match(targetStaticGlyph('ballist', '#fff'), /viewBox="-17 -19 34 44"/);
   assert.notEqual(targetGlyphMarkup('shahed', true), unknownNeutral);
   // Невідомий тип усе ще має власну нейтральну зірку.
   assert.equal(targetGlyphMarkup('nonsense', false), unknownNeutral);

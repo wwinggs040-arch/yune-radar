@@ -58,6 +58,7 @@
             <button class="icon-btn" id="btn-sound" type="button" aria-pressed="false" data-icon="volumeOff" title="Звук сирени"></button>
             <button class="icon-btn" id="btn-notify" type="button" aria-pressed="false" data-icon="bellOff" title="Сповіщення браузера"></button>
             <button class="icon-btn" id="btn-refresh" type="button" data-icon="refresh" title="Оновити дані зараз"></button>
+            <button class="icon-btn" id="btn-settings" type="button" data-icon="sliders" title="Налаштування" aria-label="Налаштування" aria-haspopup="dialog" aria-controls="settings-dialog"></button>
           </div>
         </div>
       </header>
@@ -147,12 +148,15 @@
             <span>Дані: <a href="https://radarua.com" target="_blank" rel="noopener noreferrer">RadarUA</a> · UkraineAlarm</span>
             <span class="panel__foot-sep">·</span>
             <span>Оновлення: тривоги 10 с, цілі 5 с</span>
+            <span class="panel__foot-sep">·</span>
+            <span>Розробник: <strong class="panel__dev">wwingg4</strong></span>
           </footer>
         </aside>
 
         <!-- Карта -->
         <section class="map-shell" id="map-shell" aria-label="Карта повітряних тривог і цілей України">
           <div class="map-canvas" id="map-canvas"></div>
+          <div class="map-radar-sweep" id="radar-sweep" aria-hidden="true"></div>
 
           <div class="map-loading" id="map-loading" role="status">
             <span class="spinner" aria-hidden="true"></span>
@@ -211,6 +215,7 @@
             <button class="map-btn" id="btn-zoom-in" type="button" data-icon="plus" title="Наблизити" aria-label="Наблизити"></button>
             <button class="map-btn" id="btn-zoom-out" type="button" data-icon="minus" title="Віддалити" aria-label="Віддалити"></button>
             <button class="map-btn" id="btn-home" type="button" data-icon="home" title="Показати всю Україну" aria-label="Показати всю Україну"></button>
+            <button class="map-btn" id="btn-fullscreen" type="button" data-icon="maximize" title="На весь екран" aria-label="На весь екран"></button>
           </div>
 
           <div class="map-attribution">
@@ -224,6 +229,125 @@
           <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
         </section>
       </main>
+
+      <!-- ─────────────── Налаштування ─────────────── -->
+      <dialog class="settings" id="settings-dialog" aria-labelledby="settings-title">
+        <div class="settings__card">
+          <header class="settings__head">
+            <div class="settings__head-icon" data-icon="sliders"></div>
+            <div class="settings__head-text">
+              <div class="settings__eyebrow">YUNE RADAR</div>
+              <h2 class="settings__title" id="settings-title">Налаштування</h2>
+            </div>
+            <button class="settings__close" id="settings-close" type="button" data-icon="x" title="Закрити" aria-label="Закрити налаштування"></button>
+          </header>
+
+          <div class="settings__body">
+            <section class="settings__section" aria-labelledby="settings-appearance">
+              <h3 class="settings__section-title" id="settings-appearance"><span data-icon="palette"></span>Вигляд</h3>
+
+              <div class="settings__field">
+                <div class="settings__label">Тема акценту</div>
+                <div class="theme-picker" id="theme-picker" role="radiogroup" aria-label="Тема акценту">
+                  <button class="theme-option is-active" type="button" role="radio" aria-checked="true" data-theme-option="aurora" style="--sw-a:#ff4d8d;--sw-b:#4cc9ff">
+                    <span class="theme-option__preview" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <span class="theme-option__name">Аврора</span>
+                  </button>
+                  <button class="theme-option" type="button" role="radio" aria-checked="false" data-theme-option="cyber" style="--sw-a:#22d3ee;--sw-b:#8b5cf6">
+                    <span class="theme-option__preview" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <span class="theme-option__name">Кібер</span>
+                  </button>
+                  <button class="theme-option" type="button" role="radio" aria-checked="false" data-theme-option="ember" style="--sw-a:#ffb020;--sw-b:#ff5a36">
+                    <span class="theme-option__preview" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <span class="theme-option__name">Захід</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="settings__field">
+                <div class="settings__label">Розмір моделей цілей на карті</div>
+                <div class="segmented segmented--settings" id="target-size-picker" role="group" aria-label="Розмір моделей цілей">
+                  <button class="segmented__btn" type="button" data-size-option="s">Дрібні</button>
+                  <button class="segmented__btn is-active" type="button" data-size-option="m">Стандартні</button>
+                  <button class="segmented__btn" type="button" data-size-option="l">Великі</button>
+                </div>
+              </div>
+
+              <div class="settings__switches">
+                <label class="switch-row">
+                  <span class="switch-row__text"><span class="switch-row__name">Траєкторії цілей</span><span class="switch-row__desc">Показувати історію руху на карті</span></span>
+                  <input class="switch-input" type="checkbox" data-setting="trajectories" checked />
+                  <span class="switch" aria-hidden="true"></span>
+                </label>
+                <label class="switch-row">
+                  <span class="switch-row__text"><span class="switch-row__name">Підписи населених пунктів</span><span class="switch-row__desc">Міста, містечка й села з наближенням</span></span>
+                  <input class="switch-input" type="checkbox" data-setting="settlements" checked />
+                  <span class="switch" aria-hidden="true"></span>
+                </label>
+                <label class="switch-row">
+                  <span class="switch-row__text"><span class="switch-row__name">Радарне сканування</span><span class="switch-row__desc">Анімований промінь огляду карти</span></span>
+                  <input class="switch-input" type="checkbox" data-setting="scan" checked />
+                  <span class="switch" aria-hidden="true"></span>
+                </label>
+                <label class="switch-row">
+                  <span class="switch-row__text"><span class="switch-row__name">Анімації інтерфейсу</span><span class="switch-row__desc">Вимкніть для слабких пристроїв</span></span>
+                  <input class="switch-input" type="checkbox" data-setting="motion" checked />
+                  <span class="switch" aria-hidden="true"></span>
+                </label>
+              </div>
+            </section>
+
+            <section class="settings__section" aria-labelledby="settings-sound">
+              <h3 class="settings__section-title" id="settings-sound"><span data-icon="bell"></span>Звук і сповіщення</h3>
+              <div class="settings__switches">
+                <label class="switch-row">
+                  <span class="switch-row__text"><span class="switch-row__name">Звук сирени</span><span class="switch-row__desc">Короткий сигнал для нових тривог і балістики</span></span>
+                  <input class="switch-input" type="checkbox" id="setting-sound" data-notifier-setting="sound" />
+                  <span class="switch" aria-hidden="true"></span>
+                </label>
+                <label class="switch-row">
+                  <span class="switch-row__text"><span class="switch-row__name">Сповіщення браузера</span><span class="switch-row__desc">Системні повідомлення, навіть коли вкладка у фоні</span></span>
+                  <input class="switch-input" type="checkbox" id="setting-notifications" data-notifier-setting="notifications" />
+                  <span class="switch" aria-hidden="true"></span>
+                </label>
+              </div>
+              <p class="settings__hint">Сповіщення працюють після дозволу браузера. Звук сирени вмикається лише за вашим кліком.</p>
+            </section>
+
+            <section class="settings__section settings__section--about" aria-labelledby="settings-about">
+              <h3 class="settings__section-title" id="settings-about"><span data-icon="code"></span>Про застосунок</h3>
+              <div class="dev-card" id="dev-card">
+                <div class="dev-card__avatar"><img src="/img/yune-avatar.webp" width="44" height="44" alt="Аватар Yune" /></div>
+                <div class="dev-card__body">
+                  <div class="dev-card__label">Розробник</div>
+                  <div class="dev-card__name">wwingg4</div>
+                  <div class="dev-card__note">Ідея, дизайн та код YUNE RADAR</div>
+                </div>
+                <span class="dev-card__badge">v1.1.0</span>
+              </div>
+              <dl class="about-list">
+                <div><dt>Дані</dt><dd>RadarUA · UkraineAlarm</dd></div>
+                <div><dt>Карта</dt><dd>Власна векторна геометрія</dd></div>
+                <div><dt>Населені пункти</dt><dd>ua-settlements (MIT)</dd></div>
+                <div><dt>Інтерфейс</dt><dd>Українська · Europe/Kyiv</dd></div>
+              </dl>
+              <div class="shortcuts" aria-label="Гарячі клавіші">
+                <span><kbd>1</kbd><kbd>2</kbd> вкладки</span>
+                <span><kbd>+</kbd><kbd>−</kbd> масштаб</span>
+                <span><kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> панорама</span>
+                <span><kbd>Home</kbd> уся Україна</span>
+                <span><kbd>F</kbd> повний екран</span>
+                <span><kbd>Esc</kbd> скинути</span>
+              </div>
+            </section>
+          </div>
+
+          <footer class="settings__foot">
+            <button class="settings__reset" id="settings-reset" type="button"><span data-icon="refresh"></span>Скинути налаштування</button>
+            <span class="settings__made">Зроблено в Україні <span class="settings__heart" data-icon="heart"></span></span>
+          </footer>
+        </div>
+      </dialog>
     </div>
 
     <noscript>

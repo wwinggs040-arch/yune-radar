@@ -502,7 +502,7 @@ async function main() {
     })()`);
     check(
       'Відомий Shahed без курсу малюється дельта-крилом, а не зіркою unknown',
-      shahedGlyph.shahedTotal > 0 && (shahedGlyph.plain === 0 || (shahedGlyph.html.includes('M0 -10.5 L13.2 8.2') && shahedGlyph.html !== shahedGlyph.unknownHtml)),
+      shahedGlyph.shahedTotal > 0 && (shahedGlyph.plain === 0 || (shahedGlyph.html.includes('M0 -13 L3.7 -4.2 L15.3 8.8') && shahedGlyph.html !== shahedGlyph.unknownHtml)),
       `shahed=${shahedGlyph.shahedTotal}, без курсу=${shahedGlyph.plain}${shahedGlyph.sample ? ' (' + shahedGlyph.sample + ')' : ''}`,
     );
 
@@ -609,6 +609,98 @@ async function main() {
       recovered.conn === 'LIVE' && recovered.zoneRed === beforeStats.zoneRed && recovered.red === beforeStats.red && recovered.bannerHidden === true,
       JSON.stringify(recovered),
     );
+
+    // 10b. Налаштування: діалог, розробник wwingg4, теми, розмір моделей, збереження
+    const settingsBtnBox = await cdp.eval(`(() => { const r = document.getElementById('btn-settings').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await cdp.click(settingsBtnBox.x, settingsBtnBox.y);
+    await sleep(350);
+    const settingsOpen = await cdp.eval(`({
+      open: document.getElementById('settings-dialog').open,
+      title: document.getElementById('settings-title')?.textContent,
+      dev: document.querySelector('.dev-card__name')?.textContent,
+      devNote: document.querySelector('.dev-card__note')?.textContent,
+      themes: document.querySelectorAll('[data-theme-option]').length,
+      switches: document.querySelectorAll('#settings-dialog [data-setting]').length,
+      footDev: document.querySelector('.panel__dev')?.textContent,
+    })`);
+    console.log('  settings:', JSON.stringify(settingsOpen));
+    check(
+      'Кнопка в топбарі відкриває «Налаштування» з розробником wwingg4',
+      settingsOpen.open && settingsOpen.title === 'Налаштування' && settingsOpen.dev === 'wwingg4' && settingsOpen.footDev === 'wwingg4',
+      JSON.stringify(settingsOpen),
+    );
+    check('У налаштуваннях є теми, розмір моделей і перемикачі', settingsOpen.themes === 3 && settingsOpen.switches === 4);
+    await cdp.screenshot(path.join(OUT_DIR, 'e2e-13-settings.png'));
+
+    await cdp.click(...(await centerOf('[data-theme-option="cyber"]')));
+    await sleep(250);
+    const cyberTheme = await cdp.eval(`({
+      theme: document.documentElement.dataset.theme,
+      active: document.querySelector('[data-theme-option="cyber"]').getAttribute('aria-checked'),
+      accent: getComputedStyle(document.documentElement).getPropertyValue('--accent-a').trim(),
+    })`);
+    check('Тема «Кібер» застосовується одразу', cyberTheme.theme === 'cyber' && cyberTheme.active === 'true' && cyberTheme.accent === '#22d3ee', JSON.stringify(cyberTheme));
+    await cdp.screenshot(path.join(OUT_DIR, 'e2e-14-settings-cyber.png'));
+
+    await cdp.click(...(await centerOf('[data-size-option="l"]')));
+    await sleep(200);
+    const sizeLarge = await cdp.eval(`({ scale: document.querySelector('.map-svg').style.getPropertyValue('--target-scale'), active: document.querySelector('[data-size-option="l"]').classList.contains('is-active'), persisted: JSON.parse(localStorage.getItem('yune-radar:ui:v1') || '{}') })`);
+    check('Розмір моделей «Великі» збільшує цілі на карті', sizeLarge.scale === '1.22' && sizeLarge.active && sizeLarge.persisted.targetSize === 'l', JSON.stringify(sizeLarge));
+
+    await cdp.eval(`(() => { const s = document.querySelector('[data-setting="trajectories"]'); s.click(); })()`);
+    await sleep(200);
+    const toggled = await cdp.eval(`({
+      hideTraj: document.querySelector('.map-svg').classList.contains('is-hide-trajectories'),
+      stored: JSON.parse(localStorage.getItem('yune-radar:ui:v1') || '{}'),
+      trajDisplay: getComputedStyle(document.querySelector('.trajectory') || document.body).display,
+    })`);
+    check('Перемикач траєкторій ховає їх і зберігає вибір', toggled.hideTraj && toggled.stored.trajectories === false && toggled.stored.theme === 'cyber', JSON.stringify(toggled));
+
+    // Прокручуємо діалог до блоку «Про застосунок» і робимо скриншот
+    await cdp.eval(`document.querySelector('.settings__body').scrollTo({ top: 9999 })`);
+    await sleep(200);
+    await cdp.screenshot(path.join(OUT_DIR, 'e2e-15-settings-about.png'));
+
+    // Перезавантаження: налаштування мають застосуватися з localStorage
+    await cdp.send('Page.navigate', { url: BASE_URL });
+    await cdp.waitFor(`document.querySelectorAll('.zone').length === 138 && document.querySelectorAll('.target').length > 0`, 30000);
+    await sleep(800);
+    const persisted = await cdp.eval(`({
+      theme: document.documentElement.dataset.theme,
+      accent: getComputedStyle(document.documentElement).getPropertyValue('--accent-a').trim(),
+      scale: document.querySelector('.map-svg').style.getPropertyValue('--target-scale'),
+      hideTraj: document.querySelector('.map-svg').classList.contains('is-hide-trajectories'),
+      dialogOpen: document.getElementById('settings-dialog').open,
+    })`);
+    check(
+      'Тема, розмір моделей і перемикачі зберігаються після перезавантаження',
+      persisted.theme === 'cyber' && persisted.accent === '#22d3ee' && persisted.scale === '1.22' && persisted.hideTraj && !persisted.dialogOpen,
+      JSON.stringify(persisted),
+    );
+
+    // Скидання налаштувань
+    await cdp.click(...(await centerOf('#btn-settings')));
+    await sleep(300);
+    await cdp.eval(`document.getElementById('settings-reset').click()`);
+    await sleep(250);
+    const resetState = await cdp.eval(`({
+      theme: document.documentElement.dataset.theme,
+      scale: document.querySelector('.map-svg').style.getPropertyValue('--target-scale'),
+      hideTraj: document.querySelector('.map-svg').classList.contains('is-hide-trajectories'),
+      stored: JSON.parse(localStorage.getItem('yune-radar:ui:v1') || '{}'),
+      activeTheme: document.querySelector('[data-theme-option="aurora"]').classList.contains('is-active'),
+      activeSize: document.querySelector('[data-size-option="m"]').classList.contains('is-active'),
+    })`);
+    check(
+      'Кнопка «Скинути налаштування» повертає стандартний вигляд',
+      resetState.theme === 'aurora' && resetState.scale === '1' && !resetState.hideTraj && resetState.stored.theme === 'aurora' && resetState.stored.targetSize === 'm' && resetState.activeTheme && resetState.activeSize,
+      JSON.stringify(resetState),
+    );
+    await cdp.click(...(await centerOf('#settings-close')));
+    await sleep(300);
+    const dialogClosed = await cdp.eval(`({ open: document.getElementById('settings-dialog').open, expanded: document.getElementById('btn-settings').getAttribute('aria-expanded') })`);
+    check('Діалог налаштувань закривається й повертає фокус', !dialogClosed.open, JSON.stringify(dialogClosed));
+    await cdp.screenshot(path.join(OUT_DIR, 'e2e-16-aurora-after-reset.png'));
 
     // 11. Мобільний вигляд
     await cdp.eval(`window.scrollTo(0, 0); document.getElementById('panel').scrollTo({ top: 0 });`);
