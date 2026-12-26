@@ -5,6 +5,8 @@
 Інтерфейс повністю українською, часовий пояс — `Europe/Kyiv`.
 
 **Живий сайт:** https://yune-radar.onrender.com
+**Дзеркало на GitHub Pages (той самий інтерфейс, API з Render):** https://wwinggs040-arch.github.io/yune-radar/
+Збірка для GitHub Pages: `npm run pages` (base `/yune-radar/`, `apiBase` → `https://yune-radar.onrender.com`), вміст `.pages-dist/` публікується в гілку `gh-pages`.
 
 ## Можливості
 

@@ -64,7 +64,7 @@ console.log('mobile base:', JSON.stringify(base));
 check('iPhone 390px: карта и зоны загрузились без горизонтального скролла', base.zones === 138 && base.overflowX === 0, JSON.stringify({ zones: base.zones, overflowX: base.overflowX }));
 check('iPhone: карта сверху, панель управления не обрезана', base.mapTop === base.topbarH && base.layerbarBottomGap >= 20 && base.controlsBottomGap >= 60, `mapTop=${base.mapTop} topbar=${base.topbarH} controlsBottomGap=${base.controlsBottomGap} layerbarGap=${base.layerbarBottomGap}`);
 check('iPhone: тач-жесты включены и LIVE-данные пришли', base.touchAction === 'none' && base.conn === 'LIVE', `touchAction=${base.touchAction} conn=${base.conn}`);
-check('iPhone PWA-мета: apple-mobile-web-app-capable + apple-touch-icon', base.mobileMeta === 'yes' && base.appleIcon === '/apple-touch-icon.png', `${base.mobileMeta} ${base.appleIcon}`);
+check('iPhone PWA-мета: apple-mobile-web-app-capable + apple-touch-icon', base.mobileMeta === 'yes' && String(base.appleIcon).endsWith('/apple-touch-icon.png'), `${base.mobileMeta} ${base.appleIcon}`);
 await send('Page.captureScreenshot', { format: 'png' }).then((r) => fs.writeFile(path.join(OUT, 'iphone-1-overview.png'), Buffer.from(r.result.data, 'base64')));
 
 // ── Тап по кнопці «+» (дотик) ─────────────────────────────────────────────
