@@ -15,7 +15,8 @@
     "test": "node --test tests/*.test.mjs",
     "geo": "node scripts/build-geo.mjs",
     "settlements": "node scripts/build-settlements.mjs",
-    "standalone": "node scripts/build-standalone.mjs"
+    "standalone": "node scripts/build-standalone.mjs",
+    "pages": "node scripts/build-pages.mjs"
   },
   "dependencies": {
     "d3-geo": "^3.1.1",

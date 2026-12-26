@@ -43,6 +43,8 @@ const $ = (id) => document.getElementById(id);
 const EMBED = typeof window !== 'undefined' && window.__YUNE_EMBED__ ? window.__YUNE_EMBED__ : null;
 const API_BASE = String(EMBED?.apiBase ?? '').replace(/\/+$/, '');
 const apiUrl = (path) => `${API_BASE}${path}`;
+// База статичних файлів застосунку (Vite base): '/' для Render і '/yune-radar/' для GitHub Pages.
+const APP_BASE = String((import.meta.env && import.meta.env.BASE_URL) || '/').replace(/\/?$/, '/');
 
 const APP_VERSION = '1.1.0';
 const UI_STORAGE_KEY = 'yune-radar:ui:v1';
@@ -1445,7 +1447,7 @@ function showMapLoadError(error) {
 
 async function loadZones() {
   if (EMBED?.zones) return EMBED.zones;
-  const response = await fetch('/data/zones.geojson', { headers: { Accept: 'application/geo+json, application/json' } });
+  const response = await fetch(`${APP_BASE}data/zones.geojson`, { headers: { Accept: 'application/geo+json, application/json' } });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const geo = await response.json();
   if (!Array.isArray(geo?.features) || !geo.features.length) throw new Error('Порожній файл зон');
@@ -1455,7 +1457,7 @@ async function loadZones() {
 async function loadSettlements() {
   if (EMBED?.settlements) return EMBED.settlements;
   try {
-    const response = await fetch('/data/settlements.json', { headers: { Accept: 'application/json' } });
+    const response = await fetch(`${APP_BASE}data/settlements.json`, { headers: { Accept: 'application/json' } });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
     return data && Array.isArray(data.items) ? data : null;
