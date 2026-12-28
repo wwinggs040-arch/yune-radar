@@ -3,6 +3,34 @@ import { AlertsService } from '../core/alerts-service.js';
 import { TracksService } from '../core/tracks-service.js';
 import { BallisticService } from '../core/ballistic-service.js';
 import { sortTracksForList } from '../core/tracks.js';
+import {
+  DEFAULT_FORECAST_MINUTES,
+  computeTrackForecast,
+  formatForecastSummary,
+  normalizeForecastMinutes,
+} from '../core/forecast.js';
+import {
+  DEFAULT_WATCH_PREFS,
+  WATCH_RADII,
+  WatchMonitor,
+  buildWatchContext,
+  describeWatchArea,
+  loadWatchPrefs,
+  normalizeWatchPrefs,
+  saveWatchPrefs,
+} from '../core/watch.js';
+import {
+  appendAnalyticsSample,
+  computeAnalytics,
+  loadAnalyticsHistory,
+  saveAnalyticsHistory,
+} from '../core/analytics.js';
+import {
+  isNewYearSeason,
+  markNewYearGreeted,
+  newYearGreeting,
+  shouldGreetNewYear,
+} from '../core/holiday.js';
 import { MapView } from '../map/MapView.js';
 import { AlertNotifier, formatAlertNotificationBody } from './notify.js';
 import { patchKeyedList } from './keyed-list.js';
@@ -46,9 +74,11 @@ const apiUrl = (path) => `${API_BASE}${path}`;
 // База статичних файлів застосунку (Vite base): '/' для Render і '/yune-radar/' для GitHub Pages.
 const APP_BASE = String((import.meta.env && import.meta.env.BASE_URL) || '/').replace(/\/?$/, '/');
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 const UI_STORAGE_KEY = 'yune-radar:ui:v1';
+const FILTERS_STORAGE_KEY = 'yune-radar:filters:v1';
 const UI_THEMES = ['aurora', 'cyber', 'ember'];
+const APP_TABS = ['alerts', 'targets', 'analytics'];
 const TARGET_SIZE_SCALES = { s: 0.84, m: 1, l: 1.22 };
 const DEFAULT_UI_PREFS = {
   theme: 'aurora',
@@ -57,6 +87,8 @@ const DEFAULT_UI_PREFS = {
   settlements: true,
   scan: true,
   motion: true,
+  forecastMinutes: DEFAULT_FORECAST_MINUTES,
+  snow: true,
 };
 
 function loadUiPrefs() {
@@ -70,6 +102,8 @@ function loadUiPrefs() {
       settlements: parsed.settlements !== false,
       scan: parsed.scan !== false,
       motion: parsed.motion !== false,
+      forecastMinutes: normalizeForecastMinutes(parsed.forecastMinutes ?? DEFAULT_FORECAST_MINUTES, DEFAULT_FORECAST_MINUTES),
+      snow: parsed.snow !== false,
     };
   } catch {
     return { ...DEFAULT_UI_PREFS };
@@ -86,6 +120,43 @@ function saveUiPrefs() {
   }
 }
 
+function loadFilterPrefs() {
+  const fallback = { tab: 'alerts', alertFilter: 'all', alertQuery: '', typeFilters: null };
+  try {
+    const parsed = JSON.parse(localStorage.getItem(FILTERS_STORAGE_KEY) || '{}');
+    if (!parsed || typeof parsed !== 'object') return fallback;
+    const tab = APP_TABS.includes(parsed.tab) ? parsed.tab : 'alerts';
+    const alertFilter = ['all', 'red', 'yellow'].includes(parsed.alertFilter) ? parsed.alertFilter : 'all';
+    const alertQuery = typeof parsed.alertQuery === 'string' ? parsed.alertQuery.slice(0, 120) : '';
+    let typeFilters = null;
+    if (Array.isArray(parsed.typeFilters)) {
+      const valid = [...new Set(parsed.typeFilters.filter((type) => TARGET_TYPE_ORDER.includes(type)))];
+      typeFilters = valid.length ? new Set(valid) : null;
+    }
+    return { tab, alertFilter, alertQuery, typeFilters };
+  } catch {
+    return fallback;
+  }
+}
+
+function saveFilterPrefs() {
+  try {
+    localStorage.setItem(
+      FILTERS_STORAGE_KEY,
+      JSON.stringify({
+        tab: state.tab,
+        alertFilter: state.alertFilter,
+        alertQuery: state.alertQuery,
+        typeFilters: state.typeFilters ? [...state.typeFilters] : null,
+      }),
+    );
+  } catch {
+    /* приватний режим або переповнене сховище — не критично */
+  }
+}
+
+const initialFilters = loadFilterPrefs();
+
 const state = {
   map: null,
   mapReady: false,
@@ -96,15 +167,21 @@ const state = {
   alerts: createEmptyAlertsSnapshot(),
   tracks: null,
   ballistic: null,
-  tab: 'alerts',
-  alertFilter: 'all',
-  alertQuery: '',
+  tab: initialFilters.tab,
+  alertFilter: initialFilters.alertFilter,
+  alertQuery: initialFilters.alertQuery,
   selectedAlertId: null,
   selectedZoneId: null,
   selectedTargetId: null,
-  typeFilters: null,
+  typeFilters: initialFilters.typeFilters,
   alertById: new Map(),
   zoneEntryById: new Map(),
+  zonesFeatures: [],
+  watchPrefs: loadWatchPrefs(),
+  watchContext: null,
+  watchMonitor: new WatchMonitor(),
+  analyticsHistory: loadAnalyticsHistory(),
+  analytics: null,
 };
 
 let notifier = null;
@@ -112,6 +189,9 @@ let tooltipPinned = false;
 let pinnedSettlementKey = null;
 let tickerId = null;
 let refreshSpinTimer = null;
+let easterBurstTimer = null;
+let greetingTimer = null;
+let typedBuffer = '';
 
 /* ─────────────────────────── Іконки та дросельовані оновлення ─────────────────────────── */
 
@@ -220,6 +300,11 @@ function targetTooltipHtml(track) {
   if (track.trackState === 'extrapolated') rows.push(['Стан', 'екстраполяція']);
   rows.push(['Оновлено', formatRelative(track.updatedAt, now)]);
   if (track.firstSeenAt) rows.push(['Вперше', formatKyivShort(track.firstSeenAt)]);
+  const forecastMinutes = normalizeForecastMinutes(uiPrefs.forecastMinutes, DEFAULT_FORECAST_MINUTES);
+  if (forecastMinutes > 0) {
+    const forecast = computeTrackForecast(track, { minutes: forecastMinutes });
+    if (forecast) rows.push(['Прогноз', `${formatForecastSummary(forecast)} · пунктир (не спостереження)`]);
+  }
 
   const sources = track.sources.slice(0, 6);
   const moreSources = track.sources.length - sources.length;
@@ -268,11 +353,11 @@ function settlementTooltipHtml(place) {
 
 /* ─────────────────────────── Тости ─────────────────────────── */
 
-function pushToast({ kind = 'info', iconName = 'info', title, text = '', timeout = 6500 }) {
+function pushToast({ kind = 'info', iconName = 'info', title, text = '', timeout = 6500, passThrough = false }) {
   const stack = $('toast-stack');
-  if (!stack) return;
+  if (!stack) return null;
   const el = document.createElement('div');
-  el.className = `toast toast--${kind}`;
+  el.className = `toast toast--${kind}${passThrough ? ' toast--pass-through' : ''}`;
   el.setAttribute('role', kind === 'danger' ? 'alert' : 'status');
   el.innerHTML = `<span class="toast__icon">${icon(iconName, 18)}</span><div class="toast__body"><div class="toast__title"></div>${text ? '<div class="toast__text"></div>' : ''}</div><button class="toast__close" type="button" aria-label="Закрити">${icon('x', 14)}</button>`;
   el.querySelector('.toast__title').textContent = title;
@@ -286,6 +371,7 @@ function pushToast({ kind = 'info', iconName = 'info', title, text = '', timeout
   stack.appendChild(el);
   while (stack.children.length > 4) stack.firstElementChild.remove();
   if (timeout) setTimeout(close, timeout);
+  return el;
 }
 
 /* ─────────────────────────── Масштаб карти ─────────────────────────── */
@@ -449,17 +535,21 @@ function renderStats() {
 }
 
 function switchTab(tab, { focus = false } = {}) {
-  if (tab !== 'alerts' && tab !== 'targets') return;
+  if (!APP_TABS.includes(tab)) return;
   state.tab = tab;
   $('app').dataset.tab = tab;
-  for (const name of ['alerts', 'targets']) {
+  for (const name of APP_TABS) {
     const isActive = name === tab;
     const btn = $(`tab-${name}`);
+    if (!btn) continue;
     btn.classList.toggle('is-active', isActive);
     btn.setAttribute('aria-selected', String(isActive));
-    $(`panel-${name}`).hidden = !isActive;
+    const panel = $(`panel-${name}`);
+    if (panel) panel.hidden = !isActive;
     if (isActive && focus) btn.focus({ preventScroll: true });
   }
+  if (tab === 'analytics') renderAnalytics();
+  saveFilterPrefs();
 }
 
 function setAlertFilter(filter) {
@@ -467,6 +557,7 @@ function setAlertFilter(filter) {
   document.querySelectorAll('#alert-filter [data-filter]').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.filter === filter);
   });
+  saveFilterPrefs();
 }
 
 /* ─────────────────────────── Тривоги: індекси та рендер ─────────────────────────── */
@@ -727,11 +818,366 @@ function toggleTypeFilter(type) {
   applyTypeFilters();
 }
 
+/* ─────────────────────────── Аналітика: ніч / тиждень ─────────────────────────── */
+
+function recordAnalyticsSample() {
+  const a = state.alerts;
+  const t = state.tracks;
+  const hasAlerts = Boolean(a?.hasData);
+  const hasTracks = Boolean(t?.hasData);
+  if (!hasAlerts && !hasTracks) return;
+  state.analyticsHistory = appendAnalyticsSample(
+    state.analyticsHistory,
+    {
+      red: hasAlerts ? a.stats.entriesRed : 0,
+      yellow: hasAlerts ? a.stats.entriesYellow : 0,
+      targets: hasTracks ? t.stats.totalUnits : 0,
+      groups: hasTracks ? t.stats.groups : 0,
+    },
+    Date.now(),
+  );
+  saveAnalyticsHistory(state.analyticsHistory);
+}
+
+function analyticsBarRow({ label, night, day, nightPct, dayPct, color = 'var(--accent-b)' }) {
+  return `<div class="analytics-split">
+    <div class="analytics-split__head">
+      <span class="analytics-split__label">${escapeHtml(label)}</span>
+      <span class="analytics-split__total">${night + day}</span>
+    </div>
+    <div class="analytics-split__bar" role="img" aria-label="${escapeHtml(label)}: ніч ${night}, день ${day}">
+      <i class="analytics-split__night" style="width:${nightPct}%"></i>
+      <i class="analytics-split__day" style="width:${dayPct}%;background:${color}"></i>
+    </div>
+    <div class="analytics-split__legend">
+      <span><i class="analytics-dot analytics-dot--night"></i>${icon('moon', 11)} Ніч 22:00–06:00 · <strong>${night}</strong> (${nightPct}%)</span>
+      <span><i class="analytics-dot analytics-dot--day"></i>${icon('sun', 11)} День · <strong>${day}</strong> (${dayPct}%)</span>
+      ${night + day === 0 ? '<span class="analytics-muted">Немає даних зараз</span>' : ''}
+    </div>
+  </div>`;
+}
+
+function renderAnalytics() {
+  const body = $('analytics-body');
+  if (!body) return;
+  const now = Date.now();
+  const analytics = computeAnalytics({
+    alerts: state.alerts,
+    tracks: state.tracks,
+    history: state.analyticsHistory,
+    now,
+  });
+  state.analytics = analytics;
+  const { current, nightDay, byType, topOblasts: oblasts, week } = analytics;
+  const share = (part, total) => (total > 0 ? Math.round((part / total) * 100) : 0);
+
+  const alertSplit = nightDay.alerts;
+  const targetSplit = nightDay.targets;
+  const alertKnown = alertSplit.night + alertSplit.day;
+  const targetKnown = targetSplit.night + targetSplit.day;
+
+  const daysHtml = week.days
+    .map((day) => {
+      const height = week.peakRed > 0 ? Math.max(day.red > 0 ? 8 : 3, Math.round((day.red / week.peakRed) * 100)) : 3;
+      const title = `${day.label}, ${day.day}.${String(day.month).padStart(2, '0')}: макс. червоних ${day.red}, жовтих ${day.yellow}, цілей ${day.targets}, знімків ${day.samples}`;
+      return `<div class="analytics-day${day.hasData ? '' : ' is-empty'}${week.peakRed > 0 && day.red === week.peakRed ? ' is-peak' : ''}" title="${escapeHtml(title)}">
+        <div class="analytics-day__plot"><i style="height:${height}%"></i></div>
+        <div class="analytics-day__value">${day.red || '·'}</div>
+        <div class="analytics-day__label">${escapeHtml(day.label)}<span>${day.day}</span></div>
+      </div>`;
+    })
+    .join('');
+
+  const maxType = Math.max(1, ...byType.map((item) => item.units));
+  const typesHtml = byType.length
+    ? byType
+        .map(
+          (item) => `<div class="analytics-row">
+            <span class="analytics-row__name"><i class="analytics-dot" style="background:${item.color}"></i>${escapeHtml(item.short || item.label)}</span>
+            <span class="analytics-row__bar"><i style="width:${Math.max(6, Math.round((item.units / maxType) * 100))}%;background:${item.color}"></i></span>
+            <span class="analytics-row__value">${item.units} <small>од. · ${item.groups} гр.</small></span>
+          </div>`,
+        )
+        .join('')
+    : '<p class="analytics-empty">Зараз повітряних цілей немає.</p>';
+
+  const maxOblast = Math.max(1, ...oblasts.map((item) => item.total));
+  const oblastsHtml = oblasts.length
+    ? oblasts
+        .map(
+          (item) => `<div class="analytics-row">
+            <span class="analytics-row__name">${escapeHtml(item.oblast)}</span>
+            <span class="analytics-row__bar"><i style="width:${Math.max(8, Math.round((item.total / maxOblast) * 100))}%;background:linear-gradient(90deg,#ff4d6b,#f6b23c)"></i></span>
+            <span class="analytics-row__value">${item.red} <small>черв. · ${item.yellow} жовт.</small></span>
+          </div>`,
+        )
+        .join('')
+    : '<p class="analytics-empty">Активних тривог зараз немає.</p>';
+
+  body.innerHTML = `
+    <div class="analytics__note">${icon('info', 13)}<span>Ніч — це 22:00–06:00 за київським часом. Тижнева історія накопичується лише на цьому пристрої із живих даних.</span></div>
+    <div class="analytics-tiles">
+      <div class="analytics-tile analytics-tile--red"><span class="analytics-tile__label">Червоні тривоги</span><strong>${current.redEntries}</strong><small>${current.redZones} ${pluralUk(current.redZones, 'зона', 'зони', 'зон')} на карті</small></div>
+      <div class="analytics-tile analytics-tile--amber"><span class="analytics-tile__label">Жовтий рівень</span><strong>${current.yellowEntries}</strong><small>${current.yellowZones} ${pluralUk(current.yellowZones, 'зона', 'зони', 'зон')} на карті</small></div>
+      <div class="analytics-tile analytics-tile--cyan"><span class="analytics-tile__label">Цілі в повітрі</span><strong>${current.targetsUnits}</strong><small>${current.targetGroups} ${pluralUk(current.targetGroups, 'група', 'групи', 'груп')}</small></div>
+    </div>
+
+    <section class="analytics-card" aria-label="Ніч і день">
+      <h3 class="analytics-card__title">${icon('moon', 15)} Ніч проти дня</h3>
+      ${analyticsBarRow({
+        label: 'Тривоги за часом початку',
+        night: alertSplit.night,
+        day: alertSplit.day,
+        nightPct: share(alertSplit.night, alertKnown),
+        dayPct: share(alertSplit.day, alertKnown),
+        color: 'linear-gradient(90deg, #f6b23c, #ff8a3c)',
+      })}
+      ${analyticsBarRow({
+        label: 'Цілі за часом першої появи (одиниці)',
+        night: targetSplit.night,
+        day: targetSplit.day,
+        nightPct: share(targetSplit.night, targetKnown),
+        dayPct: share(targetSplit.day, targetKnown),
+        color: 'linear-gradient(90deg, #4cc9ff, #7c8cff)',
+      })}
+      ${alertSplit.unknown || targetSplit.unknown ? `<p class="analytics-muted">Без часу початку/появи: тривог ${alertSplit.unknown}, цілей ${targetSplit.unknown}.</p>` : ''}
+    </section>
+
+    <section class="analytics-card" aria-label="Тижнева історія">
+      <h3 class="analytics-card__title">${icon('chart', 15)} Останні 7 днів</h3>
+      <div class="analytics-week" role="img" aria-label="Максимум червоних тривог за останні 7 днів">${daysHtml}</div>
+      <div class="analytics-week__meta">
+        <span>Пік: <strong>${week.peakRed}</strong> ${pluralUk(week.peakRed, 'тривога', 'тривоги', 'тривог')}</span>
+        <span>Середнє: <strong>${week.avgPeakRed}</strong>/день</span>
+        <span>Нічна частка: <strong>${week.nightShare}%</strong></span>
+      </div>
+      ${
+        week.hasHistory
+          ? `<p class="analytics-muted">Знімків у локальній історії: ${week.sampleCount}. Висота стовпчика — максимум червоних тривог за день.</p>`
+          : '<p class="analytics-empty">Історія лише починає накопичуватися — залиште вкладку відкритою, і тут з’являться дані за тиждень.</p>'
+      }
+    </section>
+
+    <section class="analytics-card" aria-label="Типи цілей">
+      <h3 class="analytics-card__title">${icon('radar', 15)} Типи цілей зараз</h3>
+      <div class="analytics-rows">${typesHtml}</div>
+    </section>
+
+    <section class="analytics-card" aria-label="Найактивніші області">
+      <h3 class="analytics-card__title">${icon('alert', 15)} Найактивніші області</h3>
+      <div class="analytics-rows">${oblastsHtml}</div>
+    </section>
+
+    <p class="analytics__updated">Оновлено ${escapeHtml(formatKyivTime(now))} · київський час · дані RadarUA та UkraineAlarm</p>`;
+}
+
+/* ─────────────────────────── Сповіщення за зоною ─────────────────────────── */
+
+function watchOblastList() {
+  const set = new Set();
+  for (const feature of state.zonesFeatures) {
+    const oblast = feature.properties?.oblast;
+    if (oblast) set.add(oblast);
+  }
+  return [...set].sort((a, b) => a.localeCompare(b, 'uk'));
+}
+
+function populateWatchSelects() {
+  const features = state.zonesFeatures;
+  const oblastSel = $('watch-oblast');
+  const citySel = $('watch-city');
+  if (citySel && !citySel.options.length) {
+    const cities = [...CITIES].sort((a, b) => a.name.localeCompare(b.name, 'uk'));
+    citySel.innerHTML = cities
+      .map((city) => `<option value="${city.lat},${city.lon}">${escapeHtml(city.name)}</option>`)
+      .join('');
+  }
+  const radiusSel = $('watch-radius');
+  if (radiusSel && !radiusSel.options.length) {
+    const radii = [...new Set([...WATCH_RADII, state.watchPrefs.radiusKm])].sort((a, b) => a - b);
+    radiusSel.innerHTML = radii.map((km) => `<option value="${km}">${km} км</option>`).join('');
+  }
+  if (!features.length || !oblastSel) return;
+  const oblasts = watchOblastList();
+  if (oblastSel.options.length !== oblasts.length) {
+    oblastSel.innerHTML = oblasts.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('');
+  }
+  const raionSel = $('watch-raion');
+  if (raionSel) {
+    const oblast = state.watchPrefs.oblast || oblasts[0] || '';
+    const raions = features
+      .filter((feature) => feature.properties?.kind === 'raion' && feature.properties.oblast === oblast)
+      .sort((a, b) => a.properties.name.localeCompare(b.properties.name, 'uk'));
+    const current = raions.some((feature) => feature.properties.key === state.watchPrefs.raionKey)
+      ? state.watchPrefs.raionKey
+      : raions[0]?.properties.key || '';
+    const signature = `${oblast}:${raions.length}:${raions[0]?.properties.key || ''}`;
+    if (raionSel.dataset.signature !== signature) {
+      raionSel.dataset.signature = signature;
+      raionSel.innerHTML = raions.length
+        ? raions
+            .map((feature) => `<option value="${escapeHtml(feature.properties.key)}">${escapeHtml(feature.properties.name)}</option>`)
+            .join('')
+        : '<option value="">Немає районів</option>';
+      raionSel.disabled = !raions.length;
+    }
+    raionSel.value = current;
+  }
+}
+
+function syncWatchUi() {
+  const section = $('watch-section');
+  if (!section) return;
+  const prefs = state.watchPrefs;
+  section.dataset.watchMode = prefs.mode;
+  document.querySelectorAll('[data-watch-mode-option]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.watchModeOption === prefs.mode);
+  });
+  populateWatchSelects();
+  const oblastSel = $('watch-oblast');
+  if (oblastSel && prefs.oblast) oblastSel.value = prefs.oblast;
+  const raionSel = $('watch-raion');
+  if (raionSel && prefs.raionKey) raionSel.value = prefs.raionKey;
+  const citySel = $('watch-city');
+  if (citySel) citySel.value = `${prefs.centerLat},${prefs.centerLon}`;
+  const radiusSel = $('watch-radius');
+  if (radiusSel) {
+    if (![...radiusSel.options].some((opt) => Number(opt.value) === prefs.radiusKm)) {
+      const opt = document.createElement('option');
+      opt.value = String(prefs.radiusKm);
+      opt.textContent = `${prefs.radiusKm} км`;
+      radiusSel.appendChild(opt);
+    }
+    radiusSel.value = String(prefs.radiusKm);
+  }
+  document.querySelectorAll('[data-watch-horizon]').forEach((btn) => {
+    btn.classList.toggle('is-active', Number(btn.dataset.watchHorizon) === prefs.horizonMin);
+  });
+  document.querySelectorAll('[data-watch-option]').forEach((input) => {
+    const key = input.dataset.watchOption;
+    if (key in prefs) input.checked = Boolean(prefs[key]);
+  });
+}
+
+function rebuildWatchContext() {
+  state.watchContext = buildWatchContext(state.zonesFeatures, state.watchPrefs);
+}
+
+function updateWatchStatus() {
+  const el = $('watch-status');
+  if (!el) return;
+  const prefs = state.watchPrefs;
+  const context = state.watchContext;
+  if (prefs.mode === 'off' || !context?.active) {
+    el.textContent = 'Спостереження вимкнено.';
+    el.classList.remove('is-active');
+    return;
+  }
+  const approaching = state.watchMonitor.lastApproaching || [];
+  const count = approaching.length;
+  el.textContent = `Під спостереженням: ${describeWatchArea(prefs)}. Зараз у зоні або наближаються за прогнозом ≤${prefs.horizonMin} хв: ${count} ${pluralUk(count, 'ціль', 'цілі', 'цілей')}.`;
+  el.classList.add('is-active');
+}
+
+function handleWatchAlertEvents(events) {
+  for (const event of events) {
+    if (event.kind !== 'alert') continue;
+    const entry = event.entry;
+    const area = describeWatchArea(state.watchPrefs);
+    const isYellow = entry.level === 'yellow';
+    const levelLabel = isYellow ? 'Жовтий рівень' : 'Повітряна тривога';
+    if (!isYellow) notifier?.playSiren();
+    notifier?.notify(
+      `${levelLabel}: ${entry.name}`,
+      `Зона спостереження «${area}». ${isYellow ? 'Попередження про загрозу — будьте уважні.' : 'Негайно прямуйте в укриття!'}`,
+      { tag: `yune-watch-alert-${entry.id}` },
+    );
+    pushToast({
+      kind: isYellow ? 'warning' : 'danger',
+      iconName: 'crosshair',
+      title: isYellow ? 'Жовтий рівень у зоні спостереження' : 'Тривога в зоні спостереження',
+      text: `${entry.name} · ${area}. ${isYellow ? 'Будьте уважні.' : 'Негайно прямуйте в укриття!'}`,
+      timeout: 10000,
+    });
+  }
+}
+
+function checkWatchAlerts() {
+  const context = state.watchContext;
+  if (!context?.active) return;
+  const events = state.watchMonitor.evaluateAlerts(state.alerts.hasData ? state.alerts.entries : [], context);
+  handleWatchAlertEvents(events);
+}
+
+function handleWatchTrackEvents(events) {
+  for (const event of events) {
+    if (event.kind !== 'approach') continue;
+    const { track, etaMin, insideNow } = event;
+    const meta = targetTypeMeta(track.type);
+    const area = describeWatchArea(state.watchPrefs);
+    const units = track.count > 1 ? ` ×${track.count}` : '';
+    const etaText = insideNow ? '' : ` Орієнтовно через ${Math.max(1, Math.round(etaMin))} хв за курсом і швидкістю джерела (прогноз).`;
+    if (insideNow) notifier?.playSiren({ urgent: true });
+    notifier?.notify(
+      insideNow ? `Ціль у зоні спостереження: ${meta.label}` : `Ціль наближається: ${meta.label}`,
+      `${meta.label}${units} · ${track.place}${insideNow ? '' : ' → '}${insideNow ? '' : area}.${etaText} ${insideNow ? 'Ціль зараз у межах обраної зони — будьте уважні.' : 'Це прогноз, а не спостереження.'}`,
+      { tag: `yune-watch-track-${track.id}` },
+    );
+    pushToast({
+      kind: insideNow ? 'danger' : 'warning',
+      iconName: 'crosshair',
+      title: insideNow ? 'Ціль у зоні спостереження' : 'Ціль наближається до зони',
+      text: `${meta.label}${units} · ${track.place}${insideNow ? '' : ` → ${area} · ≈${Math.max(1, Math.round(etaMin))} хв (прогноз)`}. ${insideNow ? 'Будьте уважні!' : 'За курсом і швидкістю джерела.'}`,
+      timeout: 10000,
+    });
+  }
+}
+
+function checkWatchTracks({ silent = false } = {}) {
+  const context = state.watchContext;
+  if (!context?.active) {
+    state.watchMonitor.lastApproaching = [];
+    return;
+  }
+  const events = state.watchMonitor.evaluateTracks(state.tracks?.hasData ? state.tracks.tracks : [], context, {
+    horizonMin: state.watchPrefs.horizonMin,
+    silent,
+  });
+  if (!silent) handleWatchTrackEvents(events);
+}
+
+function setWatchPrefs(patch) {
+  const next = normalizeWatchPrefs({ ...state.watchPrefs, ...patch });
+  if (['oblast', 'raion'].includes(next.mode) && !next.oblast) {
+    next.oblast = watchOblastList()[0] || '';
+  }
+  if (next.mode === 'raion') {
+    const raions = state.zonesFeatures.filter(
+      (feature) => feature.properties?.kind === 'raion' && feature.properties.oblast === next.oblast,
+    );
+    if (!raions.some((feature) => feature.properties.key === next.raionKey)) {
+      next.raionKey = raions[0]?.properties.key || '';
+    }
+  }
+  state.watchPrefs = next;
+  saveWatchPrefs(next);
+  rebuildWatchContext();
+  syncWatchUi();
+  // Налаштування змінилися — переоцінюємо зону без старої дедуплікації.
+  // Поточні тривоги й цілі лише запам’ятовуються (без повторних сповіщень і сирени),
+  // а статус одразу показує, скільки цілей зараз у зоні або наближається.
+  state.watchMonitor.reset();
+  checkWatchAlerts();
+  checkWatchTracks({ silent: true });
+  updateWatchStatus();
+}
+
 function applyTypeFilters() {
   state.map?.setVisibleTypes(state.typeFilters);
   renderTargetChips();
   renderLayerbar();
   renderTargets();
+  saveFilterPrefs();
 }
 
 function chipInnerHtml(type, meta) {
@@ -871,6 +1317,15 @@ function updateTargetRow(el, track) {
   if (track.displayClass === 'region_signal') tags.push('<span class="tag tag--approx" title="Сигнал по регіону — положення орієнтовне">орієнтовно</span>');
   if (track.trackState === 'extrapolated') tags.push('<span class="tag tag--extra" title="Екстрапольована позиція">екстраполяція</span>');
   if (track.speedKmh != null) tags.push(`<span>${Math.round(track.speedKmh)} км/год</span>`);
+  const forecastMinutes = normalizeForecastMinutes(uiPrefs.forecastMinutes, DEFAULT_FORECAST_MINUTES);
+  if (forecastMinutes > 0) {
+    const forecast = computeTrackForecast(track, { minutes: forecastMinutes });
+    if (forecast) {
+      tags.push(
+        `<span class="tag tag--forecast" title="Прогноз за курсом і швидкістю джерела: ${escapeHtml(formatForecastSummary(forecast))}. Це не спостережені дані.">прогноз ≈${forecastMinutes} хв</span>`,
+      );
+    }
+  }
   const metaHtml = `${tags.join('')}<span data-relative="${track.updatedAt}">${escapeHtml(formatRelative(track.updatedAt, Date.now()))}</span>`;
   if (metaEl.dataset.sig !== metaHtml) {
     // data-relative оновлюється щосекунди, тому сигнатуру зберігаємо без часу
@@ -1059,6 +1514,9 @@ function onAlertsUpdate(snapshot) {
   renderAlerts();
   renderStats();
   refreshStatusUi();
+  checkWatchAlerts();
+  recordAnalyticsSample();
+  if (state.tab === 'analytics') renderAnalytics();
 }
 
 function onTracksUpdate(snapshot) {
@@ -1074,14 +1532,22 @@ function onTracksUpdate(snapshot) {
     const present = presentTypes();
     const presentSet = new Set(present);
     const next = new Set([...state.typeFilters].filter((type) => presentSet.has(type)));
-    state.typeFilters = next.size === 0 || next.size === presentSet.size ? null : next;
-    state.map?.setVisibleTypes(state.typeFilters);
+    const normalized = next.size === 0 || next.size === presentSet.size ? null : next;
+    if (normalized !== state.typeFilters) {
+      state.typeFilters = normalized;
+      state.map?.setVisibleTypes(state.typeFilters);
+      saveFilterPrefs();
+    }
   }
   renderTargetChips();
   renderLayerbar();
   renderTargets();
   renderStats();
   refreshStatusUi();
+  checkWatchTracks();
+  updateWatchStatus();
+  recordAnalyticsSample();
+  if (state.tab === 'analytics') renderAnalytics();
 }
 
 function onBallisticUpdate(snapshot) {
@@ -1107,6 +1573,15 @@ function syncSettingsUi() {
     const key = input.dataset.setting;
     if (key in uiPrefs) input.checked = Boolean(uiPrefs[key]);
   });
+  document.querySelectorAll('[data-forecast-option]').forEach((btn) => {
+    const active = Number(btn.dataset.forecastOption) === normalizeForecastMinutes(uiPrefs.forecastMinutes, DEFAULT_FORECAST_MINUTES);
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  document.querySelectorAll('[data-extra-setting]').forEach((input) => {
+    const key = input.dataset.extraSetting;
+    if (key in uiPrefs) input.checked = Boolean(uiPrefs[key]);
+  });
   const soundInput = $('setting-sound');
   if (soundInput && notifier) soundInput.checked = Boolean(notifier.soundEnabled);
   const notifyInput = $('setting-notifications');
@@ -1114,6 +1589,76 @@ function syncSettingsUi() {
     notifyInput.checked = Boolean(notifier.notificationsEnabled);
     notifyInput.disabled = notifier.notificationsSupported === false;
   }
+  syncWatchUi();
+}
+
+function applySnowLayer() {
+  const layer = $('snow-layer');
+  const active = isNewYearSeason() && uiPrefs.snow && uiPrefs.motion !== false;
+  if (layer) layer.hidden = !active;
+  const app = $('app');
+  if (app) app.classList.toggle('is-newyear-season', isNewYearSeason());
+  const seasonSection = $('settings-newyear');
+  if (seasonSection) seasonSection.hidden = !isNewYearSeason();
+}
+
+function setupSnow() {
+  const layer = $('snow-layer');
+  if (!layer || layer.childElementCount) return;
+  // Детермінований «випадковий» розподіл, щоб сніжинки не стрибали між перезавантаженнями.
+  let seed = 20261231;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const count = 22;
+  for (let i = 0; i < count; i += 1) {
+    const flake = document.createElement('span');
+    flake.className = 'snow-flake';
+    const size = 7 + Math.round(rand() * 12);
+    const duration = 8 + rand() * 9;
+    const delay = -rand() * duration;
+    const left = Math.round(rand() * 100);
+    const drift = Math.round((rand() - 0.5) * 90);
+    flake.textContent = i % 4 === 0 ? '❄' : i % 4 === 1 ? '✦' : i % 4 === 2 ? '❅' : '·';
+    flake.style.left = `${left}%`;
+    flake.style.fontSize = `${size}px`;
+    flake.style.animationDuration = `${duration.toFixed(2)}s`;
+    flake.style.animationDelay = `${delay.toFixed(2)}s`;
+    flake.style.setProperty('--drift', `${drift}px`);
+    flake.style.setProperty('--spin', `${Math.round((rand() - 0.5) * 540)}deg`);
+    flake.style.opacity = `${(0.35 + rand() * 0.5).toFixed(2)}`;
+    layer.appendChild(flake);
+  }
+}
+
+function triggerFestiveBurst() {
+  const app = $('app');
+  if (!app) return;
+  app.classList.remove('is-festive');
+  void app.offsetWidth;
+  app.classList.add('is-festive');
+  clearTimeout(easterBurstTimer);
+  easterBurstTimer = setTimeout(() => app.classList.remove('is-festive'), 2800);
+}
+
+function showNewYearGreeting({ manual = false } = {}) {
+  const now = Date.now();
+  const greeting = newYearGreeting(now);
+  if (!greeting) return false;
+  markNewYearGreeted(now);
+  triggerFestiveBurst();
+  if (greetingTimer) clearTimeout(greetingTimer);
+  pushToast({
+    kind: 'info',
+    iconName: 'gift',
+    title: greeting.title,
+    text: greeting.text,
+    timeout: manual ? 9000 : 7000,
+    passThrough: !manual,
+  });
+  greetingTimer = null;
+  return true;
 }
 
 function applyUiPrefs() {
@@ -1128,6 +1673,12 @@ function applyUiPrefs() {
     svg.classList.toggle('is-hide-trajectories', !uiPrefs.trajectories);
     svg.classList.toggle('is-hide-settlements', !uiPrefs.settlements);
   }
+  if (state.mapReady && state.map) {
+    state.map.setForecastMinutes(uiPrefs.forecastMinutes);
+    state.map.setMotion(uiPrefs.motion);
+    state.map.setVisibleTypes(state.typeFilters);
+  }
+  applySnowLayer();
   syncSettingsUi();
 }
 
@@ -1266,13 +1817,79 @@ function bindUi() {
       saveUiPrefs();
     });
   });
+  $('forecast-picker')?.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-forecast-option]');
+    if (!btn) return;
+    uiPrefs.forecastMinutes = normalizeForecastMinutes(Number(btn.dataset.forecastOption), DEFAULT_FORECAST_MINUTES);
+    applyUiPrefs();
+    saveUiPrefs();
+    renderTargets();
+  });
+  settingsDialog.querySelectorAll('[data-extra-setting]').forEach((input) => {
+    input.addEventListener('change', () => {
+      const key = input.dataset.extraSetting;
+      if (!(key in uiPrefs)) return;
+      uiPrefs[key] = input.checked;
+      applyUiPrefs();
+      saveUiPrefs();
+    });
+  });
+
+  // Сповіщення за зоною
+  $('watch-mode-picker')?.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-watch-mode-option]');
+    if (!btn) return;
+    setWatchPrefs({ mode: btn.dataset.watchModeOption });
+  });
+  $('watch-oblast')?.addEventListener('change', (event) => {
+    setWatchPrefs({ oblast: event.target.value, raionKey: '' });
+  });
+  $('watch-raion')?.addEventListener('change', (event) => {
+    setWatchPrefs({ raionKey: event.target.value });
+  });
+  $('watch-city')?.addEventListener('change', (event) => {
+    const [lat, lon] = String(event.target.value).split(',').map(Number);
+    const city = CITIES.find((item) => item.lat === lat && item.lon === lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    setWatchPrefs({ centerLat: lat, centerLon: lon, centerName: city?.name || 'Місто' });
+  });
+  $('watch-radius')?.addEventListener('change', (event) => {
+    setWatchPrefs({ radiusKm: Number(event.target.value) });
+  });
+  $('watch-horizon-picker')?.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-watch-horizon]');
+    if (!btn) return;
+    setWatchPrefs({ horizonMin: Number(btn.dataset.watchHorizon) });
+  });
+  settingsDialog.querySelectorAll('[data-watch-option]').forEach((input) => {
+    input.addEventListener('change', () => {
+      const key = input.dataset.watchOption;
+      if (!(key in state.watchPrefs)) return;
+      setWatchPrefs({ [key]: input.checked });
+    });
+  });
+
   $('setting-sound').addEventListener('change', (event) => toggleSound(event.target.checked));
   $('setting-notifications').addEventListener('change', (event) => toggleNotifications(event.target.checked));
   $('settings-reset').addEventListener('click', () => {
     uiPrefs = { ...DEFAULT_UI_PREFS };
     applyUiPrefs();
     saveUiPrefs();
-    pushToast({ kind: 'info', iconName: 'refresh', title: 'Налаштування скинуто', text: 'Вигляд і карта повернулися до стандартних.' });
+    state.watchPrefs = { ...DEFAULT_WATCH_PREFS };
+    saveWatchPrefs(state.watchPrefs);
+    rebuildWatchContext();
+    syncWatchUi();
+    state.watchMonitor.reset();
+    updateWatchStatus();
+    state.alertFilter = 'all';
+    state.alertQuery = '';
+    const search = $('alert-search');
+    if (search) search.value = '';
+    setAlertFilter('all');
+    state.typeFilters = null;
+    applyTypeFilters();
+    switchTab('alerts');
+    pushToast({ kind: 'info', iconName: 'refresh', title: 'Налаштування скинуто', text: 'Вигляд, карта, фільтри й спостереження повернулися до стандартних.' });
   });
 
   // Повноекранний режим
@@ -1289,6 +1906,7 @@ function bindUi() {
   // Вкладки
   $('tab-alerts').addEventListener('click', () => switchTab('alerts'));
   $('tab-targets').addEventListener('click', () => switchTab('targets'));
+  $('tab-analytics').addEventListener('click', () => switchTab('analytics'));
 
   // Швидка статистика
   $('stat-red').addEventListener('click', () => {
@@ -1318,6 +1936,7 @@ function bindUi() {
   });
   $('alert-search').addEventListener('input', (event) => {
     state.alertQuery = event.target.value;
+    saveFilterPrefs();
     renderAlerts();
   });
 
@@ -1333,6 +1952,7 @@ function bindUi() {
       setAlertFilter('all');
       state.alertQuery = '';
       $('alert-search').value = '';
+      saveFilterPrefs();
       renderAlerts();
     }
   });
@@ -1380,6 +2000,13 @@ function bindUi() {
     clearZoneSelection();
   });
 
+  // Новорічний великодок: клік по логотипу (не переходить на іншу сторінку).
+  document.querySelector('.brand')?.addEventListener('click', (event) => {
+    event.preventDefault();
+    window.scrollTo({ top: 0, behavior: uiPrefs.motion ? 'smooth' : 'auto' });
+    if (isNewYearSeason()) showNewYearGreeting({ manual: true });
+  });
+
   // Гарячі клавіші
   window.addEventListener('keydown', (event) => {
     if ($('settings-dialog')?.open) return;
@@ -1390,6 +2017,14 @@ function bindUi() {
       return;
     }
     if (typing || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key.length === 1 && /[a-zа-яіїєґ]/i.test(event.key)) {
+      typedBuffer = `${typedBuffer}${event.key.toLowerCase()}`.slice(-16);
+      if (typedBuffer.endsWith('yune')) {
+        typedBuffer = '';
+        if (isNewYearSeason()) showNewYearGreeting({ manual: true });
+        return;
+      }
+    }
     if (event.key === 'f' || event.key === 'F') {
       if (supportsFullscreen()) {
         event.preventDefault();
@@ -1399,6 +2034,7 @@ function bindUi() {
     }
     if (event.key === '1') switchTab('alerts');
     else if (event.key === '2') switchTab('targets');
+    else if (event.key === '3') switchTab('analytics');
     else if (event.key === '+' || event.key === '=') state.map?.zoomBy(1.5);
     else if (event.key === '-' || event.key === '_') state.map?.zoomBy(1 / 1.5);
     else if (event.key === '0' || event.key === 'Home') {
@@ -1472,12 +2108,16 @@ export async function startApp() {
   hydrateIcons();
   notifier = new AlertNotifier();
   uiPrefs = loadUiPrefs();
+  setupSnow();
   applyUiPrefs();
   updatePrefsUi();
 
   state.tracksService = null;
   state.alerts = createEmptyAlertsSnapshot();
-  switchTab('alerts');
+  setAlertFilter(state.alertFilter);
+  const searchInput = $('alert-search');
+  if (searchInput) searchInput.value = state.alertQuery;
+  switchTab(state.tab);
   tick();
   startTicker();
   renderAlerts();
@@ -1494,6 +2134,10 @@ export async function startApp() {
 
   const zones = zonesGeo.features;
   state.normalizer = createAlertNormalizer(zones);
+  state.zonesFeatures = zones;
+  rebuildWatchContext();
+  syncWatchUi();
+  updateWatchStatus();
 
   const map = new MapView({
     container: $('map-canvas'),
@@ -1588,6 +2232,8 @@ export async function startApp() {
 
   bindUi();
   renderAlerts();
+  renderTargetChips();
+  renderLayerbar();
   renderTargets();
   renderStats();
   refreshStatusUi();
@@ -1595,6 +2241,13 @@ export async function startApp() {
   alertsService.start();
   tracksService.start();
   ballisticService.start();
+
+  // Новорічне привітання — один раз на добу в святковий сезон.
+  if (isNewYearSeason() && shouldGreetNewYear()) {
+    setTimeout(() => {
+      if (shouldGreetNewYear()) showNewYearGreeting();
+    }, 1400);
+  }
 
   // Невеличкий бонус для розробки/перевірки: доступитися до стану з консолі.
   window.__YUNE_RADAR__ = {
@@ -1605,5 +2258,13 @@ export async function startApp() {
     get uiPrefs() {
       return { ...uiPrefs };
     },
+    get watchPrefs() {
+      return { ...state.watchPrefs };
+    },
+    triggerNewYearGreeting() {
+      return showNewYearGreeting({ manual: true });
+    },
+    renderAnalytics,
+    setWatchPrefs,
   };
 }

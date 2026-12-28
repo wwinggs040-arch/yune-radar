@@ -683,7 +683,7 @@ svg {
 .tabs {
   flex: none;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
   padding: 4px;
   border-radius: 15px;
@@ -696,7 +696,9 @@ svg {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  padding: 8px 8px;
+  min-width: 0;
+  padding: 8px 6px;
+  white-space: nowrap;
   border-radius: 11px;
   font-size: 13px;
   font-weight: 700;
@@ -2604,5 +2606,528 @@ html[data-theme='ember'] {
 
   .settings__made {
     font-size: 9.5px;
+  }
+}
+
+
+/* ═══════════════════════════════════════════════════════════════
+   v1.2: аналітика, спостереження за зоною, прогноз і Новий рік
+   ═══════════════════════════════════════════════════════════════ */
+
+.tabs {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.tab {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.tab[data-tab='analytics'].is-active {
+  background: linear-gradient(135deg, var(--accent-b-soft), var(--accent-a-soft));
+  border-color: var(--accent-b-border);
+  box-shadow: 0 6px 18px -10px var(--accent-b-glow);
+}
+
+.swatch--forecast {
+  width: 16px;
+  height: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  border-top: 2px dashed #7dd3fc;
+}
+
+.tag--forecast {
+  color: #bfefff;
+  border-color: rgba(76, 201, 255, 0.34);
+  background: rgba(76, 201, 255, 0.12);
+}
+
+.toast--pass-through {
+  pointer-events: none;
+}
+
+/* ── Аналітика ── */
+
+.analytics {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-bottom: 4px;
+}
+
+.analytics__note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: rgba(11, 16, 28, 0.6);
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+
+.analytics__note .icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--accent-b);
+}
+
+.analytics-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.analytics-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 9px 10px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: rgba(13, 19, 32, 0.65);
+}
+
+.analytics-tile__label {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.analytics-tile strong {
+  font-family: var(--font-display);
+  font-size: 20px;
+  line-height: 1.1;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.analytics-tile small {
+  font-size: 9.5px;
+  line-height: 1.3;
+  color: var(--text-faint);
+}
+
+.analytics-tile--red strong {
+  color: #ff8197;
+}
+
+.analytics-tile--amber strong {
+  color: #ffd08a;
+}
+
+.analytics-tile--cyan strong {
+  color: #9be3ff;
+}
+
+.analytics-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 11px 10px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: rgba(9, 14, 25, 0.6);
+}
+
+.analytics-card__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #e9eefb;
+}
+
+.analytics-card__title .icon {
+  color: var(--accent-b);
+}
+
+.analytics-split {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.analytics-split + .analytics-split {
+  margin-top: 2px;
+}
+
+.analytics-split__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.analytics-split__label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #e3eaf8;
+}
+
+.analytics-split__total {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.analytics-split__bar {
+  display: flex;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.analytics-split__bar i {
+  display: block;
+  height: 100%;
+  transition: width 0.3s ease;
+}
+
+.analytics-split__night {
+  background: linear-gradient(90deg, #4c6fff, #a78bfa);
+}
+
+.analytics-split__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  font-size: 9.5px;
+  color: var(--text-faint);
+}
+
+.analytics-split__legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.analytics-split__legend strong {
+  color: #e7edfa;
+}
+
+.analytics-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: #94a3b8;
+}
+
+.analytics-dot--night {
+  background: #7c8cff;
+}
+
+.analytics-dot--day {
+  background: #f6b23c;
+}
+
+.analytics-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+  align-items: end;
+}
+
+.analytics-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.analytics-day__plot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  height: 58px;
+  padding: 3px 3px 0;
+  border-radius: 8px;
+  background: rgba(148, 163, 184, 0.06);
+}
+
+.analytics-day__plot i {
+  display: block;
+  width: 100%;
+  max-width: 18px;
+  min-height: 3px;
+  border-radius: 5px 5px 2px 2px;
+  background: linear-gradient(180deg, #ff6b82, #d81b40);
+}
+
+.analytics-day.is-empty .analytics-day__plot i {
+  background: rgba(148, 163, 184, 0.25);
+}
+
+.analytics-day.is-peak .analytics-day__plot i {
+  background: linear-gradient(180deg, #ffd28a, #ff5a5a);
+  box-shadow: 0 0 10px rgba(255, 90, 90, 0.45);
+}
+
+.analytics-day__value {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #e8eefb;
+  font-variant-numeric: tabular-nums;
+}
+
+.analytics-day__label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--text-dim);
+}
+
+.analytics-day__label span {
+  font-size: 8px;
+  color: var(--text-faint);
+}
+
+.analytics-week__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+.analytics-week__meta strong {
+  color: #fff;
+}
+
+.analytics-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.analytics-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(42px, 0.85fr) auto;
+  align-items: center;
+  gap: 7px;
+  font-size: 10.5px;
+}
+
+.analytics-row__name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+  color: #dfe7f5;
+}
+
+.analytics-row__bar {
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.analytics-row__bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.analytics-row__value {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #e8eefb;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.analytics-row__value small {
+  font-weight: 600;
+  color: var(--text-faint);
+}
+
+.analytics-empty,
+.analytics-muted {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--text-faint);
+}
+
+.analytics__updated {
+  margin: 2px 2px 0;
+  font-size: 9.5px;
+  text-align: right;
+  color: var(--text-faint);
+}
+
+/* ── Налаштування: прогноз, зона спостереження ── */
+
+.segmented--four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.segmented--settings.segmented--four .segmented__btn {
+  padding: 7px 4px;
+  font-size: 11px;
+}
+
+.settings__select {
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 32px 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background-color: rgba(15, 22, 38, 0.85);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  color: #eaf0fb;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.settings__select:focus-visible {
+  outline: 2px solid var(--accent-b);
+  outline-offset: 1px;
+}
+
+.settings__select option {
+  background: #0d1525;
+  color: #eaf0fb;
+}
+
+.watch-field {
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 11px;
+}
+
+#watch-section[data-watch-mode='oblast'] .watch-field[data-watch-for~='oblast'],
+#watch-section[data-watch-mode='raion'] .watch-field[data-watch-for~='raion'],
+#watch-section[data-watch-mode='radius'] .watch-field[data-watch-for~='radius'] {
+  display: flex;
+}
+
+.watch-field__label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-dim);
+}
+
+.watch-field .watch-field__label + .settings__select + .watch-field__label {
+  margin-top: 3px;
+}
+
+.watch-field .segmented--settings {
+  margin-top: 1px;
+}
+
+.watch-switches {
+  margin-top: 12px;
+}
+
+.watch-status {
+  margin: 10px 2px 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  background: rgba(148, 163, 184, 0.07);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-faint);
+}
+
+.watch-status.is-active {
+  color: #d9e8ff;
+  border-color: var(--accent-b-border);
+  background: var(--accent-b-soft);
+}
+
+/* ── Новорічний настрій ── */
+
+#app.is-festive .brand__avatar {
+  animation: festiveGlow 1.2s ease both;
+}
+
+@keyframes festiveGlow {
+  0% {
+    transform: scale(1) rotate(0deg);
+    box-shadow: 0 0 0 0 var(--accent-a-glow);
+  }
+  35% {
+    transform: scale(1.14) rotate(-5deg);
+    box-shadow: 0 0 26px 4px var(--accent-a-glow), 0 0 40px 8px var(--accent-b-glow);
+  }
+  70% {
+    transform: scale(1.06) rotate(4deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    box-shadow: 0 6px 20px -6px var(--accent-a-glow);
+  }
+}
+
+@media (max-width: 560px) {
+  .tab {
+    gap: 4px;
+    padding: 8px 4px;
+    font-size: 11.5px;
+  }
+
+  .tab__icon {
+    display: none;
+  }
+
+  .tab__count {
+    min-width: 18px;
+    padding: 3px 5px;
+    font-size: 9px;
+  }
+
+  .analytics-tile {
+    padding: 8px;
+  }
+
+  .analytics-tile strong {
+    font-size: 17px;
+  }
+
+  .analytics-tile__label {
+    font-size: 8px;
+  }
+
+  .segmented--settings.segmented--four .segmented__btn {
+    padding: 7px 3px;
+    font-size: 10.5px;
   }
 }

@@ -4,6 +4,7 @@ import { zoom, zoomIdentity } from 'd3-zoom';
 import { clamp, destinationPoint } from '../lib/geo.js';
 import { targetGlyphMarkup } from '../lib/icons.js';
 import { targetTypeMeta } from '../data/meta.js';
+import { DEFAULT_FORECAST_MINUTES, computeTrackForecast, normalizeForecastMinutes } from '../core/forecast.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const ZOOM_MIN = 1;
@@ -56,6 +57,8 @@ export class MapView {
     this.visibleTypes = null; // null = усі типи
     this.selectedTargetId = null;
     this.selectedZoneIds = new Set();
+    this.forecastMinutes = DEFAULT_FORECAST_MINUTES;
+    this.motionEnabled = true;
 
     /** @type {Map<string, object>} */
     this._targets = new Map();
@@ -131,6 +134,8 @@ export class MapView {
     this.geoLayer = this.svg.append('g').attr('class', 'map-geo');
     this._zonesLayer = this.geoLayer.append('g').attr('class', 'zones-layer');
     this._trajectoriesLayer = this.geoLayer.append('g').attr('class', 'trajectories-layer');
+    // Прогнозовані траєкторії (пунктир) — окремий шар поверх історії руху.
+    this._forecastLayer = this.geoLayer.append('g').attr('class', 'forecast-layer');
 
     this._geoNode = this.geoLayer.node();
     this.overlayLayer = this.svg.append('g').attr('class', 'map-overlay');
@@ -470,7 +475,9 @@ export class MapView {
         entry.baseY = base[1];
       }
       entry.pxPerKm = this._kmToPixels(entry.track.lat, entry.track.lon);
+      entry.trajectorySignature = '';
       this._updateTrajectory(entry);
+      this._updateForecast(entry);
     }
 
     this._applyTransformNow();
@@ -840,7 +847,7 @@ export class MapView {
     const list = Array.isArray(tracks) ? tracks : [];
     const seen = new Set();
     const now = performance.now();
-    const reduced = prefersReducedMotion();
+    const reduced = prefersReducedMotion() || this.motionEnabled === false;
 
     for (const track of list) {
       seen.add(track.id);
@@ -861,6 +868,7 @@ export class MapView {
         this._targets.set(track.id, entry);
         this._updateTargetVisual(entry);
         this._updateTrajectory(entry);
+        this._updateForecast(entry);
         this._positionTarget(entry);
         continue;
       }
@@ -893,6 +901,7 @@ export class MapView {
       }
       this._updateTargetVisual(entry);
       this._updateTrajectory(entry);
+      this._updateForecast(entry);
     }
 
     // Треки, яких більше немає в джерелі, зникають з карти.
@@ -901,6 +910,7 @@ export class MapView {
       this._cancelAnimation(entry);
       entry.el.remove();
       entry.trajectoryEl.remove();
+      entry.forecastEl.remove();
       this._targets.delete(id);
     }
     this._scheduleSettlementRefresh();
@@ -1019,6 +1029,25 @@ export class MapView {
     trajectoryEl.setAttribute('vector-effect', 'non-scaling-stroke');
     this._trajectoriesLayer.node().appendChild(trajectoryEl);
 
+    // Прогноз руху: пунктирна лінія + кінцева точка + підпис (лише для обраної цілі).
+    const forecastEl = document.createElementNS(SVG_NS, 'g');
+    forecastEl.setAttribute('class', 'forecast');
+    forecastEl.setAttribute('aria-hidden', 'true');
+    forecastEl.style.display = 'none';
+    const forecastPath = document.createElementNS(SVG_NS, 'path');
+    forecastPath.setAttribute('class', 'forecast__path');
+    forecastPath.setAttribute('vector-effect', 'non-scaling-stroke');
+    const forecastDot = document.createElementNS(SVG_NS, 'circle');
+    forecastDot.setAttribute('class', 'forecast__dot');
+    forecastDot.setAttribute('r', '2.6');
+    forecastDot.setAttribute('vector-effect', 'non-scaling-stroke');
+    const forecastLabel = document.createElementNS(SVG_NS, 'text');
+    forecastLabel.setAttribute('class', 'forecast__label');
+    forecastLabel.setAttribute('text-anchor', 'middle');
+    forecastLabel.setAttribute('dy', '-9');
+    forecastEl.append(forecastPath, forecastDot, forecastLabel);
+    this._forecastLayer.node().appendChild(forecastEl);
+
     const entry = {
       id: track.id,
       track,
@@ -1033,6 +1062,11 @@ export class MapView {
       badge,
       badgeText,
       trajectoryEl,
+      forecastEl,
+      forecastPath,
+      forecastDot,
+      forecastLabel,
+      forecastSignature: '',
       displayLat: track.lat,
       displayLon: track.lon,
       targetLat: track.lat,
@@ -1121,6 +1155,8 @@ export class MapView {
     const hiddenByType = Boolean(this.visibleTypes && !this.visibleTypes.has(track.type));
     entry.trajectoryEl.style.setProperty('--trajectory-color', meta.color);
     entry.trajectoryEl.style.display = hiddenByType ? 'none' : '';
+    if (hiddenByType) entry.forecastEl.style.display = 'none';
+    entry.forecastEl.style.setProperty('--forecast-color', meta.color);
     const display = hiddenByType ? 'none' : '';
     if (entry.el.style.display !== display) {
       entry.el.style.display = display;
@@ -1159,10 +1195,77 @@ export class MapView {
     trajectoryEl.setAttribute('class', `trajectory trajectory--${track.type}${track.lowConfidence ? ' is-low-confidence' : ''}`);
   }
 
+  /**
+   * Прогноз руху для цілі (пунктир). Будується лише за курсом і швидкістю джерела;
+   * якщо даних немає або прогноз вимкнено (0) — лінія не малюється.
+   */
+  _updateForecast(entry) {
+    const { track, forecastEl, forecastPath, forecastDot, forecastLabel } = entry;
+    const meta = targetTypeMeta(track.type);
+    const minutes = normalizeForecastMinutes(this.forecastMinutes, DEFAULT_FORECAST_MINUTES);
+    const hiddenByType = Boolean(this.visibleTypes && !this.visibleTypes.has(track.type));
+    const hide = () => {
+      entry.forecastSignature = '';
+      forecastPath.removeAttribute('d');
+      forecastLabel.textContent = '';
+      forecastEl.style.display = 'none';
+    };
+    if (!minutes || hiddenByType || !this.projection) {
+      hide();
+      return;
+    }
+    const forecast = computeTrackForecast(track, { minutes, stepMinutes: Math.max(1, Math.round(minutes / 5)) });
+    if (!forecast) {
+      hide();
+      return;
+    }
+    forecastEl.style.display = '';
+    forecastEl.style.setProperty('--forecast-color', meta.color);
+    const selected = this.selectedTargetId === track.id;
+    forecastEl.setAttribute(
+      'class',
+      `forecast forecast--${track.type}${track.lowConfidence ? ' is-low-confidence' : ''}${selected ? ' is-selected' : ''}`,
+    );
+    const signature = `${track.id}:${track.lat},${track.lon}:${forecast.heading}:${forecast.speedKmh}:${minutes}:${track.lowConfidence ? 'low' : 'ok'}:${this.width}x${this.height}`;
+    if (entry.forecastSignature === signature) return;
+    entry.forecastSignature = signature;
+    const projected = [];
+    for (const point of forecast.points) {
+      const xy = this.projection([point.lon, point.lat]);
+      if (xy) projected.push(`${xy[0].toFixed(1)},${xy[1].toFixed(1)}`);
+    }
+    if (projected.length < 2) {
+      hide();
+      return;
+    }
+    forecastPath.setAttribute('d', `M${projected.join('L')}`);
+    const last = projected[projected.length - 1].split(',');
+    forecastDot.setAttribute('cx', last[0]);
+    forecastDot.setAttribute('cy', last[1]);
+    forecastLabel.setAttribute('x', last[0]);
+    forecastLabel.setAttribute('y', last[1]);
+    forecastLabel.textContent = `Прогноз +${minutes} хв`;
+  }
+
+  /** Горизонт прогнозу в хвилинах: 0 — вимкнено, 5/10/15 — пунктир. */
+  setForecastMinutes(minutes) {
+    const next = normalizeForecastMinutes(minutes, DEFAULT_FORECAST_MINUTES);
+    if (next === this.forecastMinutes) return;
+    this.forecastMinutes = next;
+    this.svg.classed('is-hide-forecasts', next <= 0);
+    for (const entry of this._targets.values()) this._updateForecast(entry);
+  }
+
+  /** Вмикає/вимикає плавні анімації руху цілей (налаштування «Анімації інтерфейсу»). */
+  setMotion(enabled) {
+    this.motionEnabled = enabled !== false;
+  }
+
   setVisibleTypes(typesSet) {
     this.visibleTypes = typesSet instanceof Set ? typesSet : null;
     for (const entry of this._targets.values()) {
       this._updateTargetVisual(entry);
+      this._updateForecast(entry);
     }
     this._scheduleSettlementRefresh();
   }
@@ -1170,7 +1273,9 @@ export class MapView {
   setSelectedTarget(id) {
     this.selectedTargetId = id || null;
     for (const entry of this._targets.values()) {
-      entry.el.classList.toggle('is-selected', entry.id === this.selectedTargetId);
+      const selected = entry.id === this.selectedTargetId;
+      entry.el.classList.toggle('is-selected', selected);
+      entry.forecastEl.classList.toggle('is-selected', selected);
     }
   }
 

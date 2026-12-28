@@ -702,6 +702,258 @@ async function main() {
     check('Діалог налаштувань закривається й повертає фокус', !dialogClosed.open, JSON.stringify(dialogClosed));
     await cdp.screenshot(path.join(OUT_DIR, 'e2e-16-aurora-after-reset.png'));
 
+    // 10d. v1.2: вкладка «Аналітика» — ніч/день, 7 днів, типи цілей
+    await cdp.click(...(await centerOf('#tab-analytics')));
+    await sleep(350);
+    const analytics = await cdp.eval(`(() => {
+      const { state } = window.__YUNE_RADAR__;
+      const body = document.getElementById('analytics-body');
+      const tiles = [...body.querySelectorAll('.analytics-tile strong')].map((el) => el.textContent);
+      const filters = JSON.parse(localStorage.getItem('yune-radar:filters:v1') || '{}');
+      const tabs = document.querySelector('.tabs');
+      return {
+        panelHidden: document.getElementById('panel-analytics').hidden,
+        alertsHidden: document.getElementById('panel-alerts').hidden,
+        tabs: document.querySelectorAll('.tabs .tab').length,
+        activeTab: document.querySelector('.tab.is-active')?.id,
+        tabsOverflow: tabs.scrollWidth - tabs.clientWidth,
+        tiles,
+        days: body.querySelectorAll('.analytics-day').length,
+        cards: body.querySelectorAll('.analytics-card').length,
+        typeRows: body.querySelectorAll('.analytics-card[aria-label="Типи цілей"] .analytics-row').length,
+        expectedTypes: state.analytics?.byType?.length ?? -1,
+        note: body.querySelector('.analytics__note')?.textContent || '',
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        expected: { red: state.alerts.stats.entriesRed, yellow: state.alerts.stats.entriesYellow, units: state.tracks?.stats?.totalUnits ?? 0 },
+        persistedTab: filters.tab,
+        historySamples: state.analyticsHistory.length,
+        version: window.__YUNE_RADAR__.version,
+      };
+    })()`);
+    console.log('  analytics:', JSON.stringify(analytics));
+    check('Вкладка «Аналітика»: 3 вкладки, ніч/день, 7 днів і живі лічильники', analytics.panelHidden === false && analytics.alertsHidden === true && analytics.tabs === 3 && analytics.activeTab === 'tab-analytics' && analytics.tabsOverflow <= 0 && analytics.overflowX === 0 && analytics.days === 7 && analytics.cards >= 4 && analytics.tiles[0] === String(analytics.expected.red) && analytics.tiles[1] === String(analytics.expected.yellow) && analytics.tiles[2] === String(analytics.expected.units) && analytics.typeRows === analytics.expectedTypes, JSON.stringify({ tiles: analytics.tiles, expected: analytics.expected, days: analytics.days, types: analytics.typeRows }));
+    check('Аналітика чесно позначена як локальна історія з живих даних (ніч 22:00–06:00)', /22:00–06:00/.test(analytics.note) && /живих даних/.test(analytics.note) && analytics.persistedTab === 'analytics' && analytics.historySamples >= 1 && analytics.version === '1.2.0', analytics.note.slice(0, 100));
+    await cdp.screenshot(path.join(OUT_DIR, 'e2e-17-analytics.png'));
+
+    // 10e. v1.2: прогноз руху (пунктир) — 10/15/0 хв, підказки й збереження
+    await cdp.click(...(await centerOf('#tab-targets')));
+    await sleep(250);
+    const forecastDefault = await cdp.eval(`(() => {
+      const { state, map } = window.__YUNE_RADAR__;
+      const capable = (state.tracks?.tracks || []).filter((t) => t.heading != null && t.speedKmh != null && t.speedKmh > 0 && Number.isFinite(t.lat) && Number.isFinite(t.lon));
+      const visible = [...document.querySelectorAll('.forecast')].filter((el) => getComputedStyle(el).display !== 'none');
+      const labels = visible.map((el) => el.querySelector('.forecast__label')?.textContent || '');
+      const path = visible[0]?.querySelector('.forecast__path');
+      const dash = path ? getComputedStyle(path).strokeDasharray : '';
+      const tag = document.querySelector('.target-row .tag--forecast');
+      return {
+        minutes: map.forecastMinutes,
+        pref: window.__YUNE_RADAR__.uiPrefs.forecastMinutes,
+        capable: capable.length,
+        visible: visible.length,
+        labels,
+        dash,
+        forecastTags: document.querySelectorAll('.target-row .tag--forecast').length,
+        rows: document.querySelectorAll('.target-row').length,
+        tagTitle: tag?.getAttribute('title') || '',
+      };
+    })()`);
+    console.log('  forecast default:', JSON.stringify(forecastDefault));
+    check(
+      'Прогноз 10 хв: пунктир і підпис «Прогноз» лише для цілей з курсом і швидкістю',
+      forecastDefault.minutes === 10 && forecastDefault.pref === 10 && forecastDefault.visible === forecastDefault.capable && (forecastDefault.capable === 0 || (forecastDefault.labels.every((l) => l === 'Прогноз +10 хв') && /\d/.test(forecastDefault.dash) && forecastDefault.forecastTags > 0 && forecastDefault.forecastTags <= forecastDefault.rows && /не спостережені дані/.test(forecastDefault.tagTitle))),
+      `capable=${forecastDefault.capable} visible=${forecastDefault.visible} dash=${forecastDefault.dash} tags=${forecastDefault.forecastTags}/${forecastDefault.rows}`,
+    );
+
+    await cdp.click(...(await centerOf('#btn-settings')));
+    await sleep(300);
+    const forecastControls = await cdp.eval(`({
+      options: [...document.querySelectorAll('[data-forecast-option]')].map((b) => b.dataset.forecastOption),
+      four: document.querySelectorAll('#forecast-picker.segmented--four [data-forecast-option]').length,
+      hint: document.querySelector('#forecast-picker')?.parentElement?.textContent || '',
+      active: document.querySelector('[data-forecast-option].is-active')?.dataset.forecastOption,
+    })`);
+    check('Налаштування прогнозу: 4 варіанти (Вимк/5/10/15 хв) і попередження, що це прогноз', forecastControls.four === 4 && forecastControls.options.join(',') === '0,5,10,15' && forecastControls.active === '10' && /не спостережені дані/.test(forecastControls.hint), JSON.stringify({ options: forecastControls.options, active: forecastControls.active }));
+
+    await cdp.eval(`document.querySelector('[data-forecast-option="15"]').click()`);
+    await sleep(250);
+    const forecast15 = await cdp.eval(`(() => {
+      const { map } = window.__YUNE_RADAR__;
+      const visible = [...document.querySelectorAll('.forecast')].filter((el) => getComputedStyle(el).display !== 'none');
+      const labels = visible.map((el) => el.querySelector('.forecast__label')?.textContent || '');
+      return { minutes: map.forecastMinutes, pref: window.__YUNE_RADAR__.uiPrefs.forecastMinutes, active: document.querySelector('[data-forecast-option].is-active')?.dataset.forecastOption, labels, stored: JSON.parse(localStorage.getItem('yune-radar:ui:v1') || '{}').forecastMinutes };
+    })()`);
+    check('Прогноз «15 хв» оновлює пунктир і підпис на карті та зберігається', forecast15.minutes === 15 && forecast15.pref === 15 && forecast15.active === '15' && forecast15.stored === 15 && (forecast15.labels.length === 0 || forecast15.labels.every((l) => l === 'Прогноз +15 хв')), JSON.stringify({ minutes: forecast15.minutes, labels: forecast15.labels.slice(0, 2), stored: forecast15.stored }));
+
+    await cdp.eval(`document.querySelector('[data-forecast-option="0"]').click()`);
+    await sleep(250);
+    const forecastOff = await cdp.eval(`({
+      minutes: window.__YUNE_RADAR__.map.forecastMinutes,
+      pref: window.__YUNE_RADAR__.uiPrefs.forecastMinutes,
+      hiddenClass: document.querySelector('.map-svg').classList.contains('is-hide-forecasts'),
+      visible: [...document.querySelectorAll('.forecast')].filter((el) => getComputedStyle(el).display !== 'none').length,
+      forecastTags: document.querySelectorAll('.target-row .tag--forecast').length,
+      stored: JSON.parse(localStorage.getItem('yune-radar:ui:v1') || '{}').forecastMinutes,
+    })`);
+    check('Прогноз «Вимк» прибирає пунктир і теги прогнозу', forecastOff.minutes === 0 && forecastOff.pref === 0 && forecastOff.hiddenClass && forecastOff.visible === 0 && forecastOff.forecastTags === 0 && forecastOff.stored === 0, JSON.stringify(forecastOff));
+
+    await cdp.eval(`document.querySelector('[data-forecast-option="10"]').click()`);
+    await sleep(250);
+    const forecastRestored = await cdp.eval(`({ minutes: window.__YUNE_RADAR__.map.forecastMinutes, hiddenClass: document.querySelector('.map-svg').classList.contains('is-hide-forecasts'), visible: [...document.querySelectorAll('.forecast')].filter((el) => getComputedStyle(el).display !== 'none').length })`);
+    check('Прогноз 10 хв вмикається назад', forecastRestored.minutes === 10 && !forecastRestored.hiddenClass && forecastRestored.visible > 0, JSON.stringify(forecastRestored));
+
+    // 10f. v1.2: сповіщення за зоною (область / район / радіус)
+    await cdp.eval(`document.querySelector('[data-watch-mode-option="oblast"]').click()`);
+    await sleep(300);
+    const watchOblast = await cdp.eval(`(() => {
+      const section = document.getElementById('watch-section');
+      const field = section.querySelector('.watch-field[data-watch-for~="oblast"]');
+      const stored = JSON.parse(localStorage.getItem('yune-radar:watch:v1') || '{}');
+      return {
+        mode: section.dataset.watchMode,
+        fieldDisplay: getComputedStyle(field).display,
+        raionFieldDisplay: getComputedStyle(document.getElementById('watch-raion').closest('.watch-field')).display,
+        oblast: document.getElementById('watch-oblast').value,
+        options: document.getElementById('watch-oblast').options.length,
+        status: document.getElementById('watch-status').textContent,
+        statusActive: document.getElementById('watch-status').classList.contains('is-active'),
+        storedMode: stored.mode,
+        storedOblast: stored.oblast,
+        approaching: window.__YUNE_RADAR__.state.watchMonitor.lastApproaching.length,
+      };
+    })()`);
+    console.log('  watch oblast:', JSON.stringify(watchOblast));
+    check('Спостереження за областю: поле видиме, статус активний, вибір збережено', watchOblast.mode === 'oblast' && watchOblast.fieldDisplay === 'flex' && watchOblast.raionFieldDisplay === 'none' && watchOblast.options > 5 && watchOblast.oblast.length > 2 && watchOblast.storedMode === 'oblast' && watchOblast.storedOblast === watchOblast.oblast && watchOblast.statusActive && watchOblast.status.includes(`Під спостереженням: ${watchOblast.oblast}.`) && new RegExp(`≤10 хв: ${watchOblast.approaching} `).test(watchOblast.status), watchOblast.status.slice(0, 120));
+
+    const otherOblast = await cdp.eval(`(() => {
+      const sel = document.getElementById('watch-oblast');
+      const next = [...sel.options].map((o) => o.value).find((v) => v !== sel.value);
+      if (!next) return null;
+      sel.value = next;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      return { next, status: document.getElementById('watch-status').textContent, stored: JSON.parse(localStorage.getItem('yune-radar:watch:v1') || '{}').oblast };
+    })()`);
+    check('Зміна області оновлює статус спостереження', Boolean(otherOblast) && otherOblast.stored === otherOblast.next && otherOblast.status.includes(otherOblast.next), JSON.stringify(otherOblast));
+
+    await cdp.eval(`document.querySelector('[data-watch-mode-option="raion"]').click()`);
+    await sleep(220);
+    const watchRaion = await cdp.eval(`(() => {
+      const sel = document.getElementById('watch-raion');
+      const stored = JSON.parse(localStorage.getItem('yune-radar:watch:v1') || '{}');
+      return { mode: document.getElementById('watch-section').dataset.watchMode, options: sel.options.length, value: sel.value, disabled: sel.disabled, status: document.getElementById('watch-status').textContent, storedKey: stored.raionKey };
+    })()`);
+    check('Спостереження за районом: список районів обраної області та статус', watchRaion.mode === 'raion' && watchRaion.options > 0 && !watchRaion.disabled && watchRaion.value.includes('|') && watchRaion.storedKey === watchRaion.value && watchRaion.status.includes(watchRaion.value.split('|').join(', ')), JSON.stringify({ options: watchRaion.options, value: watchRaion.value, status: watchRaion.status.slice(0, 100) }));
+
+    await cdp.eval(`document.querySelector('[data-watch-mode-option="radius"]').click()`);
+    await sleep(220);
+    const watchRadius = await cdp.eval(`(() => {
+      const city = document.getElementById('watch-city');
+      const radius = document.getElementById('watch-radius');
+      const section = document.getElementById('watch-section');
+      return {
+        mode: section.dataset.watchMode,
+        cityFieldDisplay: getComputedStyle(section.querySelector('.watch-field[data-watch-for~="radius"]')).display,
+        cityOptions: city.options.length,
+        cityValue: city.value,
+        radiusValue: radius.value,
+        radiusOptions: [...radius.options].map((o) => o.value),
+        status: document.getElementById('watch-status').textContent,
+        stored: JSON.parse(localStorage.getItem('yune-radar:watch:v1') || '{}'),
+      };
+    })()`);
+    console.log('  watch radius:', JSON.stringify(watchRadius));
+    check('Спостереження за радіусом: місто, радіус 25–200 км і статус обраного кола', watchRadius.mode === 'radius' && watchRadius.cityFieldDisplay === 'flex' && watchRadius.cityOptions > 10 && watchRadius.cityValue === '50.4501,30.5234' && watchRadius.radiusValue === '100' && ['25', '50', '100', '150', '200'].every((v) => watchRadius.radiusOptions.includes(v)) && watchRadius.status.includes('100 км навколо: Київ') && watchRadius.stored.mode === 'radius', watchRadius.status.slice(0, 110));
+
+    await cdp.eval(`document.querySelector('[data-watch-horizon="15"]').click()`);
+    await sleep(200);
+    const watchHorizon = await cdp.eval(`({ active: document.querySelector('[data-watch-horizon].is-active')?.dataset.watchHorizon, stored: JSON.parse(localStorage.getItem('yune-radar:watch:v1') || '{}').horizonMin, status: document.getElementById('watch-status').textContent })`);
+    check('Горизонт наближення змінюється на 15 хв і зберігається', watchHorizon.active === '15' && watchHorizon.stored === 15 && watchHorizon.status.includes('≤15 хв'), JSON.stringify({ active: watchHorizon.active, stored: watchHorizon.stored }));
+
+    const watchToggles = await cdp.eval(`(() => {
+      const approaches = document.querySelector('[data-watch-option="approaches"]');
+      const yellow = document.querySelector('[data-watch-option="yellow"]');
+      approaches.click();
+      const afterApproaches = JSON.parse(localStorage.getItem('yune-radar:watch:v1') || '{}').approaches;
+      const statusAfterOff = document.getElementById('watch-status').textContent;
+      approaches.click();
+      yellow.click();
+      const yellowStored = JSON.parse(localStorage.getItem('yune-radar:watch:v1') || '{}').yellow;
+      yellow.click();
+      return { afterApproaches, statusAfterOff, yellowStored, restoredApproaches: approaches.checked, restoredYellow: yellow.checked };
+    })()`);
+    check('Перемикачі зони (цілі/жовтий рівень) працюють і зберігаються', watchToggles.afterApproaches === false && /: 0 цілей/.test(watchToggles.statusAfterOff) && watchToggles.yellowStored === true && watchToggles.restoredApproaches === true && watchToggles.restoredYellow === false, JSON.stringify(watchToggles));
+    await cdp.eval(`document.getElementById('watch-section').scrollIntoView({ block: 'center' })`);
+    await sleep(250);
+    await cdp.screenshot(path.join(OUT_DIR, 'e2e-18-watch-settings.png'));
+
+    // Скидання прибирає і зону спостереження, і фільтри/вкладку
+    await cdp.eval(`document.getElementById('settings-reset').click()`);
+    await sleep(350);
+    const afterV12Reset = await cdp.eval(`({
+      watchMode: document.getElementById('watch-section').dataset.watchMode,
+      watchStatus: document.getElementById('watch-status').textContent,
+      storedWatch: JSON.parse(localStorage.getItem('yune-radar:watch:v1') || '{}').mode,
+      forecast: JSON.parse(localStorage.getItem('yune-radar:ui:v1') || '{}').forecastMinutes,
+      tab: document.getElementById('app').dataset.tab,
+      tabActive: document.querySelector('.tab.is-active')?.id,
+      tObj: document.querySelector('[data-watch-option="approaches"]').checked,
+    })`);
+    check('Скидання налаштувань вимикає спостереження, прогноз і повертає вкладку «Тривоги»', afterV12Reset.watchMode === 'off' && afterV12Reset.watchStatus === 'Спостереження вимкнено.' && afterV12Reset.storedWatch === 'off' && afterV12Reset.forecast === 10 && afterV12Reset.tab === 'alerts' && afterV12Reset.tabActive === 'tab-alerts' && afterV12Reset.tObj === true, JSON.stringify(afterV12Reset));
+
+    // 10g. v1.2: новорічні великодки — сезон, снігопад, привітання
+    const newYear = await cdp.eval(`(() => {
+      const section = document.getElementById('settings-newyear');
+      const layer = document.getElementById('snow-layer');
+      const snow = document.querySelector('[data-extra-setting="snow"]');
+      const flake = layer.querySelector('.snow-flake');
+      const seasonActive = !section.hidden;
+      const before = { hidden: layer.hidden, flakes: layer.childElementCount, pointerEvents: getComputedStyle(layer).pointerEvents, animation: flake ? getComputedStyle(flake).animationName : '' };
+      let toggledOff = null;
+      let restored = null;
+      if (seasonActive) {
+        snow.click();
+        toggledOff = { hidden: layer.hidden, display: getComputedStyle(layer).display, stored: JSON.parse(localStorage.getItem('yune-radar:ui:v1') || '{}').snow, checked: snow.checked };
+        snow.click();
+        restored = { hidden: layer.hidden, display: getComputedStyle(layer).display, stored: JSON.parse(localStorage.getItem('yune-radar:ui:v1') || '{}').snow, checked: snow.checked };
+      }
+      return { seasonActive, before, toggledOff, restored };
+    })()`);
+    console.log('  newyear:', JSON.stringify(newYear));
+    check(
+      'Новорічний сезон: снігопад на карті не блокує кліки, перемикач снігу працює',
+      newYear.before.flakes === 22 && newYear.before.pointerEvents === 'none' && (!newYear.seasonActive || (newYear.before.hidden === false && newYear.before.animation === 'snowFall' && newYear.toggledOff.hidden === true && newYear.toggledOff.display === 'none' && newYear.toggledOff.stored === false && newYear.restored.hidden === false && newYear.restored.stored === true)),
+      JSON.stringify(newYear),
+    );
+    await cdp.click(...(await centerOf('#settings-close')));
+    await sleep(250);
+
+    const greetingByType = await cdp.eval(`(async () => {
+      const seasonActive = !document.getElementById('settings-newyear').hidden;
+      localStorage.removeItem('yune-radar:newyear:last-greeting');
+      document.getElementById('toast-stack').innerHTML = '';
+      if (!seasonActive) return { seasonActive };
+      for (const ch of 'yune') {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: ch, bubbles: true }));
+      }
+      await new Promise((r) => setTimeout(r, 150));
+      const title = [...document.querySelectorAll('#toast-stack .toast__title')].map((e) => e.textContent).join(' | ');
+      return { seasonActive, title, stored: localStorage.getItem('yune-radar:newyear:last-greeting'), festive: document.getElementById('app').classList.contains('is-festive') };
+    })()`);
+    const expectedYear = await cdp.eval(`(() => { const parts = {}; for (const p of new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Kyiv', year: 'numeric', month: 'numeric' }).formatToParts(new Date())) parts[p.type] = Number(p.value); return parts.month === 12 ? parts.year + 1 : parts.year; })()`);
+    check('Великодок «yune» показує новорічне привітання (раз на добу)', !greetingByType.seasonActive || (greetingByType.title.includes(`З Новим ${expectedYear} роком!`) && /^\d{4}-\d{2}-\d{2}$/.test(greetingByType.stored) && greetingByType.festive), JSON.stringify(greetingByType));
+
+    const greetingByLogo = await cdp.eval(`(() => {
+      const seasonActive = !document.getElementById('settings-newyear').hidden;
+      document.getElementById('toast-stack').innerHTML = '';
+      const before = location.pathname;
+      document.querySelector('.brand').click();
+      const title = [...document.querySelectorAll('#toast-stack .toast__title')].map((e) => e.textContent).join(' | ');
+      return { seasonActive, title, samePath: location.pathname === before, before };
+    })()`);
+    check('Клік по логотипу не переходить на іншу сторінку й показує привітання', greetingByLogo.samePath && (!greetingByLogo.seasonActive || greetingByLogo.title.includes(`З Новим ${expectedYear} роком!`)), JSON.stringify(greetingByLogo));
+    await cdp.screenshot(path.join(OUT_DIR, 'e2e-19-newyear-greeting.png'));
+    await cdp.eval(`document.getElementById('toast-stack').innerHTML = ''; window.scrollTo(0, 0);`);
+
     // 11. Мобільний вигляд
     await cdp.eval(`window.scrollTo(0, 0); document.getElementById('panel').scrollTo({ top: 0 });`);
     await cdp.setViewport(390, 844, true, 1);

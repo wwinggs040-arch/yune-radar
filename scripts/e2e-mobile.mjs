@@ -200,6 +200,46 @@ await send('Page.captureScreenshot', { format: 'png' }).then((r) => fs.writeFile
 const panelInfo = await evaluate(`(() => { const p = document.getElementById('panel').getBoundingClientRect(); return { top: Math.round(p.top), width: Math.round(p.width), overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth, hero: !!document.querySelector('.hero__img') }; })()`);
 check('iPhone: панель со списками и артом доступна под картой', panelInfo.width > 300 && panelInfo.overflowX === 0 && panelInfo.hero, JSON.stringify(panelInfo));
 
+// ── v1.2: 3 вкладки та аналітика на iPhone ────────────────────────────────
+const mobileTabs = await evaluate(`(() => {
+  const tabs = document.getElementById('panel').querySelector('.tabs');
+  const tr = tabs.getBoundingClientRect();
+  const btns = [...tabs.querySelectorAll('.tab')];
+  return {
+    count: btns.length,
+    overflow: tabs.scrollWidth - tabs.clientWidth,
+    allInside: btns.every((b) => { const r = b.getBoundingClientRect(); return r.left >= tr.left - 1 && r.right <= tr.right + 1 && r.width > 40; }),
+  };
+})()`);
+check('iPhone: три вкладки (Тривоги/Цілі/Аналітика) вміщаються без переповнення', mobileTabs.count === 3 && mobileTabs.overflow <= 0 && mobileTabs.allInside, JSON.stringify(mobileTabs));
+await evaluate(`document.getElementById('tab-analytics').click()`);
+await sleep(350);
+const mobileAnalytics = await evaluate(`(() => {
+  const body = document.getElementById('analytics-body');
+  const r = body.getBoundingClientRect();
+  const grid = body.querySelector('.analytics-tiles').getBoundingClientRect();
+  return {
+    tab: document.getElementById('app').dataset.tab,
+    visible: !document.getElementById('panel-analytics').hidden,
+    days: body.querySelectorAll('.analytics-day').length,
+    cards: body.querySelectorAll('.analytics-card').length,
+    overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    contentOverflow: body.scrollWidth - body.clientWidth,
+    tilesInside: grid.left >= r.left - 1 && grid.right <= r.right + 1,
+  };
+})()`);
+console.log('mobile analytics:', JSON.stringify(mobileAnalytics));
+check('iPhone: вкладка «Аналітика» показує графіки без горизонтального переповнення', mobileAnalytics.tab === 'analytics' && mobileAnalytics.visible && mobileAnalytics.days === 7 && mobileAnalytics.cards >= 4 && mobileAnalytics.overflowX === 0 && mobileAnalytics.contentOverflow <= 1 && mobileAnalytics.tilesInside, JSON.stringify(mobileAnalytics));
+await send('Page.captureScreenshot', { format: 'png' }).then((r) => fs.writeFile(path.join(OUT, 'iphone-8-analytics.png'), Buffer.from(r.result.data, 'base64')));
+
+// ── v1.2: снігопад не блокує дотики ───────────────────────────────────────
+const snowInfo = await evaluate(`(() => {
+  const layer = document.getElementById('snow-layer');
+  const season = !document.getElementById('settings-newyear').hidden;
+  return { season, flakes: layer.childElementCount, pointerEvents: getComputedStyle(layer).pointerEvents, hidden: layer.hidden };
+})()`);
+check('iPhone: шар снігопаду не блокує дотики (лише в сезон)', snowInfo.flakes === 22 && snowInfo.pointerEvents === 'none' && (snowInfo.season ? snowInfo.hidden === false : snowInfo.hidden === true), JSON.stringify(snowInfo));
+
 // ── Налаштування на iPhone ───────────────────────────────────────────────
 await evaluate(`document.getElementById('btn-settings').click()`);
 await sleep(450);
@@ -217,6 +257,15 @@ const settingsMobile = await evaluate(`(() => {
     scrollable: body.scrollHeight > body.clientHeight,
     footVisible: foot.bottom <= window.innerHeight + 1 && foot.top >= 0,
     themes: dialog.querySelectorAll('[data-theme-option]').length,
+    forecastOptions: dialog.querySelectorAll('[data-forecast-option]').length,
+    watchModes: dialog.querySelectorAll('[data-watch-mode-option]').length,
+    v12Fit: (() => {
+      const cardR = card;
+      const picker = dialog.querySelector('#forecast-picker').getBoundingClientRect();
+      const section = dialog.querySelector('#watch-section').getBoundingClientRect();
+      const picks = [...dialog.querySelectorAll('[data-forecast-option]')].map((b) => b.getBoundingClientRect());
+      return picker.left >= cardR.left - 1 && picker.right <= cardR.right + 1 && section.left >= cardR.left - 1 && section.right <= cardR.right + 1 && picks.every((p) => p.width > 20 && p.right <= cardR.right + 1);
+    })(),
   };
 })()`);
 console.log('mobile settings:', JSON.stringify(settingsMobile));
@@ -226,18 +275,46 @@ check(
   JSON.stringify(settingsMobile),
 );
 check('iPhone: вміст налаштувань прокручується, є 3 теми', settingsMobile.scrollable && settingsMobile.themes === 3);
+check('iPhone: елементи v1.2 (прогноз 4 варіанти, зона спостереження) вміщаються в екран', settingsMobile.forecastOptions === 4 && settingsMobile.watchModes === 4 && settingsMobile.v12Fit, JSON.stringify({ forecastOptions: settingsMobile.forecastOptions, watchModes: settingsMobile.watchModes, fit: settingsMobile.v12Fit }));
 await send('Page.captureScreenshot', { format: 'png' }).then((r) => fs.writeFile(path.join(OUT, 'iphone-6-settings.png'), Buffer.from(r.result.data, 'base64')));
 await evaluate(`document.querySelector('.settings__body').scrollTo({ top: 9999 })`);
 await sleep(250);
 await send('Page.captureScreenshot', { format: 'png' }).then((r) => fs.writeFile(path.join(OUT, 'iphone-7-settings-about.png'), Buffer.from(r.result.data, 'base64')));
+// v1.2: прогноз і зона спостереження на iPhone
+await evaluate(`document.querySelector('[data-forecast-option="15"]').click()`);
+await sleep(200);
+const mobileForecast = await evaluate(`({ pref: window.__YUNE_RADAR__.uiPrefs.forecastMinutes, mapMinutes: window.__YUNE_RADAR__.map.forecastMinutes, stored: JSON.parse(localStorage.getItem('yune-radar:ui:v1') || '{}').forecastMinutes })`);
+check('iPhone: горизонт прогнозу 15 хв перемикається та зберігається', mobileForecast.pref === 15 && mobileForecast.mapMinutes === 15 && mobileForecast.stored === 15, JSON.stringify(mobileForecast));
+await evaluate(`document.querySelector('[data-watch-mode-option="oblast"]').click()`);
+await sleep(250);
+const mobileWatch = await evaluate(`(() => {
+  const section = document.getElementById('watch-section');
+  const sel = document.getElementById('watch-oblast');
+  const body = document.querySelector('.settings__body').getBoundingClientRect();
+  const r = sel.getBoundingClientRect();
+  return {
+    mode: section.dataset.watchMode,
+    fieldDisplay: getComputedStyle(sel.closest('.watch-field')).display,
+    oblast: sel.value,
+    options: sel.options.length,
+    inside: r.left >= body.left - 1 && r.right <= body.right + 1,
+    status: document.getElementById('watch-status').textContent,
+    stored: JSON.parse(localStorage.getItem('yune-radar:watch:v1') || '{}').mode,
+  };
+})()`);
+check('iPhone: спостереження за областю вмикається і вміщається в екран', mobileWatch.mode === 'oblast' && mobileWatch.fieldDisplay === 'flex' && mobileWatch.options > 5 && mobileWatch.oblast.length > 2 && mobileWatch.inside && mobileWatch.stored === 'oblast' && mobileWatch.status.includes('Під спостереженням: '), JSON.stringify({ mode: mobileWatch.mode, oblast: mobileWatch.oblast, inside: mobileWatch.inside }));
+await evaluate(`document.getElementById('watch-section').scrollIntoView({ block: 'start' })`);
+await sleep(250);
+await send('Page.captureScreenshot', { format: 'png' }).then((r) => fs.writeFile(path.join(OUT, 'iphone-9-watch.png'), Buffer.from(r.result.data, 'base64')));
+await evaluate(`document.querySelector('.settings__body').scrollTo({ top: 0 })`);
 await evaluate(`document.querySelector('[data-theme-option="ember"]').click()`);
 await sleep(250);
 const mobileTheme = await evaluate(`({ theme: document.documentElement.dataset.theme, accent: getComputedStyle(document.documentElement).getPropertyValue('--accent-a').trim() })`);
 check('iPhone: тема «Захід» перемикається тапом', mobileTheme.theme === 'ember' && mobileTheme.accent === '#ffb020', JSON.stringify(mobileTheme));
 await evaluate(`document.getElementById('settings-reset').click(); document.getElementById('settings-close').click();`);
 await sleep(350);
-const mobileClosed = await evaluate(`({ open: document.getElementById('settings-dialog').open, theme: document.documentElement.dataset.theme })`);
-check('iPhone: налаштування закриваються, скидання працює', !mobileClosed.open && mobileClosed.theme === 'aurora', JSON.stringify(mobileClosed));
+const mobileClosed = await evaluate(`({ open: document.getElementById('settings-dialog').open, theme: document.documentElement.dataset.theme, forecast: JSON.parse(localStorage.getItem('yune-radar:ui:v1') || '{}').forecastMinutes, watch: document.getElementById('watch-section').dataset.watchMode, tab: document.getElementById('app').dataset.tab })`);
+check('iPhone: налаштування закриваються, скидання працює', !mobileClosed.open && mobileClosed.theme === 'aurora' && mobileClosed.forecast === 10 && mobileClosed.watch === 'off' && mobileClosed.tab === 'alerts', JSON.stringify(mobileClosed));
 
 check('iPhone: нет ошибок в консоли', errors.length === 0, errors.slice(0, 3).join(' | '));
 const failed = results.filter((r) => !r.ok);

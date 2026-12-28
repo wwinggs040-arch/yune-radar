@@ -15,8 +15,19 @@ export const TARGET_TYPES = {
     glow: 'rgba(248, 250, 252, 0.50)',
     layer: 'shahed',
   },
-  ballist: {
+  lancet: {
     order: 1,
+    label: 'Баражуючий боєприпас',
+    short: 'Lancet',
+    model: 'Ланцет / баражуючий боєприпас',
+    description: 'Баражуючі боєприпаси та ударні дрони нового типу',
+    color: '#ff9f6b',
+    soft: 'rgba(255, 159, 107, 0.14)',
+    glow: 'rgba(255, 159, 107, 0.65)',
+    layer: 'lancet',
+  },
+  ballist: {
+    order: 2,
     label: 'Балістика',
     short: 'Балістика',
     model: 'Іскандер / Кинджал',
@@ -27,7 +38,7 @@ export const TARGET_TYPES = {
     layer: 'ballist',
   },
   raketa: {
-    order: 2,
+    order: 3,
     label: 'Крилата ракета',
     short: 'Крилаті',
     model: 'Калібр / Х-101',
@@ -38,7 +49,7 @@ export const TARGET_TYPES = {
     layer: 'raketa',
   },
   kab: {
-    order: 3,
+    order: 4,
     label: 'КАБ',
     short: 'КАБ',
     model: 'КАБ з УМПК',
@@ -49,7 +60,7 @@ export const TARGET_TYPES = {
     layer: 'kab',
   },
   fpv: {
-    order: 4,
+    order: 5,
     label: 'FPV-дрон',
     short: 'FPV',
     model: 'FPV-квадрокоптер',
@@ -60,7 +71,7 @@ export const TARGET_TYPES = {
     layer: 'fpv',
   },
   rozved: {
-    order: 5,
+    order: 6,
     label: 'Розвідник',
     short: 'Розвідники',
     model: 'Орлан / ZALA',
@@ -71,7 +82,7 @@ export const TARGET_TYPES = {
     layer: 'rozved',
   },
   unknown: {
-    order: 6,
+    order: 7,
     label: 'Невідома ціль',
     short: 'Невідомі',
     model: 'Невстановлений тип',
@@ -83,7 +94,7 @@ export const TARGET_TYPES = {
   },
 };
 
-export const TARGET_TYPE_ORDER = ['shahed', 'ballist', 'raketa', 'kab', 'fpv', 'rozved', 'unknown'];
+export const TARGET_TYPE_ORDER = ['shahed', 'lancet', 'ballist', 'raketa', 'kab', 'fpv', 'rozved', 'unknown'];
 
 /** Псевдоніми, які можуть траплятися в різних версіях джерела. */
 const THREAT_ALIASES = {
@@ -92,9 +103,18 @@ const THREAT_ALIASES = {
   drone: 'shahed',
   drones: 'shahed',
   drone_shahed: 'shahed',
+  geran: 'shahed',
+  geranium: 'shahed',
   uav: 'shahed',
   'бпла': 'shahed',
   'шахед': 'shahed',
+  'герань': 'shahed',
+  'герань-2': 'shahed',
+  lancet: 'lancet',
+  lancets: 'lancet',
+  loitering: 'lancet',
+  barrage: 'lancet',
+  'ланцет': 'lancet',
   ballist: 'ballist',
   ballistic: 'ballist',
   ballistic_missile: 'ballist',
@@ -113,6 +133,11 @@ const THREAT_ALIASES = {
   rozved: 'rozved',
   recon: 'rozved',
   scout: 'rozved',
+  mavic: 'rozved',
+  mavik: 'rozved',
+  orlan: 'rozved',
+  zala: 'rozved',
+  supercam: 'rozved',
   'розвідник': 'rozved',
   unknown: 'unknown',
   other: 'unknown',

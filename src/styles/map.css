@@ -1157,3 +1157,100 @@ html[data-theme='ember'] .map-radar-sweep {
 .target-row__icon .static-glyph {
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   v1.2: прогноз руху (пунктир), снігопад і новорічні акценти
+   ═══════════════════════════════════════════════════════════════ */
+
+.forecast {
+  pointer-events: none;
+}
+
+.forecast__path {
+  fill: none;
+  stroke: var(--forecast-color, #ffffff);
+  stroke-width: 1.7px;
+  stroke-dasharray: 7 6;
+  stroke-linecap: round;
+  opacity: 0.88;
+  filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.55));
+}
+
+.forecast__dot {
+  fill: var(--forecast-color, #ffffff);
+  stroke: rgba(5, 8, 16, 0.9);
+  stroke-width: 1.2px;
+  opacity: 0.95;
+}
+
+.forecast__label {
+  font-family: var(--font-ui);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  fill: #f7fbff;
+  paint-order: stroke;
+  stroke: rgba(4, 7, 13, 0.92);
+  stroke-width: 2.4px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.forecast.is-selected .forecast__path {
+  stroke-width: 2.2px;
+  opacity: 1;
+}
+
+.forecast.is-selected .forecast__label {
+  fill: #ffffff;
+}
+
+.forecast.is-low-confidence {
+  opacity: 0.62;
+}
+
+.map-svg.is-hide-forecasts .forecast {
+  display: none;
+}
+
+/* ── Снігопад (лише в новорічний сезон і коли анімації увімкнено) ── */
+
+.snow-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.snow-flake {
+  position: absolute;
+  top: -8%;
+  color: #e8f4ff;
+  line-height: 1;
+  text-shadow: 0 0 7px rgba(173, 220, 255, 0.75);
+  animation-name: snowFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+  user-select: none;
+}
+
+@keyframes snowFall {
+  from {
+    transform: translate3d(0, -10%, 0) rotate(0deg);
+  }
+  to {
+    transform: translate3d(var(--drift, 25px), 120vh, 0) rotate(var(--spin, 240deg));
+  }
+}
+
+.app[data-motion='off'] .snow-layer {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snow-layer {
+    display: none;
+  }
+}
