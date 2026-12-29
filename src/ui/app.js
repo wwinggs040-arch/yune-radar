@@ -29,6 +29,7 @@ import {
   isNewYearSeason,
   markNewYearGreeted,
   newYearGreeting,
+  newYearNumber,
   shouldGreetNewYear,
 } from '../core/holiday.js';
 import { MapView } from '../map/MapView.js';
@@ -387,8 +388,10 @@ function zoomDetailLabel(k) {
 function updateZoomReadout(k) {
   const value = $('map-zoom-value');
   const detail = $('map-zoom-detail');
-  if (value) value.textContent = `×${k < 9.95 ? k.toFixed(1) : Math.round(k)}`;
-  if (detail) detail.textContent = zoomDetailLabel(k);
+  const scale = `×${k < 9.95 ? k.toFixed(1) : Math.round(k)}`;
+  const level = zoomDetailLabel(k);
+  if (value && value.textContent !== scale) value.textContent = scale;
+  if (detail && detail.textContent !== level) detail.textContent = level;
 }
 
 /* ─────────────────────────── Статус, HUD, годинник ─────────────────────────── */
@@ -494,8 +497,14 @@ function refreshRelativeTexts(now = Date.now()) {
   refreshStatusUi();
 }
 
+let seasonMinute;
 function tick() {
   const now = Date.now();
+  const minute = Math.floor(now / 60000);
+  if (seasonMinute !== minute) {
+    seasonMinute = minute;
+    applySnowLayer();
+  }
   updateClock(now);
   refreshRelativeTexts(now);
 }
@@ -1594,12 +1603,18 @@ function syncSettingsUi() {
 
 function applySnowLayer() {
   const layer = $('snow-layer');
-  const active = isNewYearSeason() && uiPrefs.snow && uiPrefs.motion !== false;
+  const year = newYearNumber();
+  const active = !!year && uiPrefs.snow && uiPrefs.motion;
+  if (active && !layer?.childElementCount) setupSnow();
   if (layer) layer.hidden = !active;
-  const app = $('app');
-  if (app) app.classList.toggle('is-newyear-season', isNewYearSeason());
+  $('app')?.classList.toggle('is-newyear-season', !!year);
+  const banner = $('winter-title');
+  if (banner && year) {
+    const label = `З Новим ${year} роком!`;
+    if (banner.textContent !== label) banner.textContent = label;
+  }
   const seasonSection = $('settings-newyear');
-  if (seasonSection) seasonSection.hidden = !isNewYearSeason();
+  if (seasonSection) seasonSection.hidden = !year;
 }
 
 function setupSnow() {
@@ -1611,16 +1626,17 @@ function setupSnow() {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
-  const count = 22;
+  const count = 56;
   for (let i = 0; i < count; i += 1) {
     const flake = document.createElement('span');
     flake.className = 'snow-flake';
-    const size = 7 + Math.round(rand() * 12);
-    const duration = 8 + rand() * 9;
+    const size = i % 4 ? 2 + Math.round(rand() * 2) : 9 + Math.round(rand() * 7);
+    const duration = 10 + rand() * 13;
     const delay = -rand() * duration;
     const left = Math.round(rand() * 100);
     const drift = Math.round((rand() - 0.5) * 90);
-    flake.textContent = i % 4 === 0 ? '❄' : i % 4 === 1 ? '✦' : i % 4 === 2 ? '❅' : '·';
+    if (i % 4 === 0) flake.textContent = i % 8 ? '❄︎' : '❅';
+    else flake.classList.add('snow-flake--dot');
     flake.style.left = `${left}%`;
     flake.style.fontSize = `${size}px`;
     flake.style.animationDuration = `${duration.toFixed(2)}s`;
@@ -1654,7 +1670,7 @@ function showNewYearGreeting({ manual = false } = {}) {
     iconName: 'gift',
     title: greeting.title,
     text: greeting.text,
-    timeout: manual ? 9000 : 7000,
+    timeout: manual ? 7000 : 3500,
     passThrough: !manual,
   });
   greetingTimer = null;
@@ -2108,7 +2124,6 @@ export async function startApp() {
   hydrateIcons();
   notifier = new AlertNotifier();
   uiPrefs = loadUiPrefs();
-  setupSnow();
   applyUiPrefs();
   updatePrefsUi();
 
@@ -2124,15 +2139,13 @@ export async function startApp() {
   renderStats();
   refreshStatusUi();
 
-  const [zonesResult, settlementsResult] = await Promise.allSettled([loadZones(), loadSettlements()]);
-  if (zonesResult.status === 'rejected') {
-    showMapLoadError(zonesResult.reason);
+  let zones;
+  try {
+    zones = (await loadZones()).features;
+  } catch (error) {
+    showMapLoadError(error);
     return;
   }
-  const zonesGeo = zonesResult.value;
-  const settlements = settlementsResult.status === 'fulfilled' ? settlementsResult.value : null;
-
-  const zones = zonesGeo.features;
   state.normalizer = createAlertNormalizer(zones);
   state.zonesFeatures = zones;
   rebuildWatchContext();
@@ -2144,8 +2157,11 @@ export async function startApp() {
     zones,
     cities: CITIES,
     landmarks: LANDMARKS,
-    settlements,
     handlers: {
+      onZoomStart: () => {
+        hideTooltip(true);
+        pinnedSettlementKey = null;
+      },
       onSettlementHover: (place, event) => {
         if (tooltipPinned) return;
         showTooltip(settlementTooltipHtml(place), event.clientX, event.clientY);
@@ -2241,6 +2257,9 @@ export async function startApp() {
   alertsService.start();
   tracksService.start();
   ballisticService.start();
+
+  // Другорядний довідник не повинен затримувати карту чи перше опитування.
+  loadSettlements().then((data) => map.setSettlements(data));
 
   // Новорічне привітання — один раз на добу в святковий сезон.
   if (isNewYearSeason() && shouldGreetNewYear()) {

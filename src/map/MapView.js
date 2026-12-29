@@ -74,6 +74,9 @@ export class MapView {
     this._zoneBounds = new Map();
     this._zoneSelection = null;
     this._rafIds = new Map();
+    this._gestureRaf = null;
+    this._moving = false;
+    this._buttonZoom = null;
     this._destroyed = false;
     this._pointerDown = null;
 
@@ -193,7 +196,7 @@ export class MapView {
       g.addEventListener(
         'pointerenter',
         (event) => {
-          if (event.pointerType === 'touch' || !node.item) return;
+          if (this._moving || event.pointerType === 'touch' || !node.item) return;
           this._hoveredSettlement = node;
           this.handlers.onSettlementHover?.(node.item, event);
         },
@@ -202,7 +205,7 @@ export class MapView {
       g.addEventListener(
         'pointermove',
         (event) => {
-          if (event.pointerType === 'touch' || !node.item) return;
+          if (this._moving || event.pointerType === 'touch' || !node.item) return;
           this.handlers.onSettlementHover?.(node.item, event);
         },
         { signal: this._abort.signal },
@@ -210,7 +213,7 @@ export class MapView {
       g.addEventListener(
         'pointerleave',
         (event) => {
-          if (event.pointerType === 'touch') return;
+          if (this._moving || event.pointerType === 'touch') return;
           if (this._hoveredSettlement === node) this._hoveredSettlement = null;
           this.handlers.onSettlementLeave?.();
         },
@@ -240,15 +243,15 @@ export class MapView {
 
     this._zoneSelection
       .on('pointerenter', (event, d) => {
-        if (event.pointerType === 'touch') return;
+        if (this._moving || event.pointerType === 'touch') return;
         this.handlers.onZoneHover?.(d.properties, event);
       })
       .on('pointermove', (event, d) => {
-        if (event.pointerType === 'touch') return;
+        if (this._moving || event.pointerType === 'touch') return;
         this.handlers.onZoneHover?.(d.properties, event);
       })
       .on('pointerleave', (event, d) => {
-        if (event.pointerType === 'touch') return;
+        if (this._moving || event.pointerType === 'touch') return;
         this.handlers.onZoneLeave?.(d.properties, event);
       })
       .on('click', (event, d) => {
@@ -265,6 +268,7 @@ export class MapView {
     this.svg.on('pointerdown', (event) => {
       this._pointerDown = { x: event.clientX, y: event.clientY };
     });
+    this.svg.on('pointercancel', () => { this._pointerDown = null; });
     this.svg.on('pointerup', (event) => {
       if (!this._pointerDown) return;
       this._lastDragDistance = Math.hypot(event.clientX - this._pointerDown.x, event.clientY - this._pointerDown.y);
@@ -290,16 +294,35 @@ export class MapView {
       // мишею/дотиком і pinch-зуму.
       .filter((event) => event.type !== 'wheel' && event.type !== 'dblclick' && !event.ctrlKey && !event.button)
       .on('start', (event) => {
-        if (event.sourceEvent) this._stopMotion();
-        this.svg.classed('is-panning', event.sourceEvent?.type !== 'wheel' && event.sourceEvent?.pointerType !== 'touch');
+        // transform() також породжує start/end на кожному кадрі анімації.
+        // Життєвий цикл програмного руху завершуємо самостійно.
+        if (!event.sourceEvent) return;
+        this._stopMotion();
+        this.svg.classed('is-panning', event.sourceEvent.type === 'mousedown');
       })
       .on('zoom', (event) => {
         this.transform = event.transform;
-        this._applyTransformNow();
+        if (!event.sourceEvent) {
+          this._applyTransformNow();
+          return;
+        }
+        this._beginZoom();
+        if (this._gestureRaf == null) {
+          this._gestureRaf = requestAnimationFrame(() => {
+            this._gestureRaf = null;
+            this._applyTransformNow();
+          });
+        }
       })
-      .on('end', () => {
+      .on('end', (event) => {
+        if (!event.sourceEvent) return;
         this.svg.classed('is-panning', false);
-        this._finishZoom();
+        if (this._gestureRaf != null) {
+          cancelAnimationFrame(this._gestureRaf);
+          this._gestureRaf = null;
+          this._applyTransformNow();
+        }
+        if (this._moving) this._finishZoom();
       });
 
     this.svg.call(this.zoomBehavior);
@@ -343,7 +366,9 @@ export class MapView {
     // Точка під курсором лишається нерухомою.
     const worldX = (px - current.x) / current.k;
     const worldY = (py - current.y) / current.k;
-    this._wheelTarget = { x: px - worldX * k, y: py - worldY * k, k };
+    if (k === prevTarget.k && !this._wheelTarget) return;
+    this._wheelTarget = this._constrain(zoomIdentity.translate(px - worldX * k, py - worldY * k).scale(k));
+    this._beginZoom();
     this._cancelMotion(false);
     if (this._wheelRaf == null) {
       this._wheelLast = 0;
@@ -357,7 +382,7 @@ export class MapView {
     if (!target || this._destroyed) return;
     const dt = this._wheelLast ? Math.min(48, now - this._wheelLast) : 16;
     this._wheelLast = now;
-    const alpha = 1 - Math.exp(-dt / WHEEL_SMOOTH_MS);
+    const alpha = !this.motionEnabled || prefersReducedMotion() ? 1 : 1 - Math.exp(-dt / WHEEL_SMOOTH_MS);
 
     const cur = this.transform;
     let nx = cur.x + (target.x - cur.x) * alpha;
@@ -381,14 +406,34 @@ export class MapView {
     }
   }
 
+  _constrain(transform) {
+    return this.zoomBehavior.constrain()(
+      transform, [[0, 0], [this.width, this.height]], this.zoomBehavior.translateExtent(),
+    );
+  }
+
+  _beginZoom() {
+    if (this._moving) return;
+    this._moving = true;
+    this._hoveredSettlement = null;
+    this.container.parentElement?.classList.add('is-moving');
+    this.handlers.onZoomStart?.();
+  }
+
   /** Завершення руху камери: оновлюємо підписи та повідомляємо інтерфейс. */
   _finishZoom() {
+    this._moving = false;
+    this._buttonZoom = null;
+    this.container.parentElement?.classList.remove('is-moving');
+    if (this._labelsRefreshRaf != null) cancelAnimationFrame(this._labelsRefreshRaf);
+    this._labelsRefreshRaf = null;
     this._updateSettlementLabels();
     this.handlers.onZoomEnd?.(this.transform.k);
   }
 
   /** Скасувати активні анімації камери. */
   _cancelMotion(cancelWheel = true) {
+    this._buttonZoom = null;
     if (this._motionRaf != null) {
       cancelAnimationFrame(this._motionRaf);
       this._motionRaf = null;
@@ -411,6 +456,12 @@ export class MapView {
     const height = Math.max(280, Math.round(rect.height));
     if (width === this.width && height === this.height && this.projection) return;
 
+    const center = this.projection && this.transform.k > 1
+      ? this.projection.invert(this.transform.invert([this.width / 2, this.height / 2]))
+      : null;
+    this._stopMotion();
+    if (this._gestureRaf != null) cancelAnimationFrame(this._gestureRaf);
+    this._gestureRaf = null;
     this.width = width;
     this.height = height;
     this.svg.attr('width', width).attr('height', height).attr('viewBox', `0 0 ${width} ${height}`);
@@ -480,11 +531,24 @@ export class MapView {
       this._updateForecast(entry);
     }
 
-    this._applyTransformNow();
-    this._updateSettlementLabels();
+    let view = zoomIdentity;
+    if (center) {
+      const [x, y] = this.projection(center);
+      const k = this.transform.k;
+      view = this._constrain(zoomIdentity.translate(width / 2 - x * k, height / 2 - y * k).scale(k));
+    }
+    this.svg.call(this.zoomBehavior.transform, view);
+    this._finishZoom();
   }
 
   // ─────────────────────────── Населені пункти ───────────────────────────
+
+  setSettlements(data) {
+    if (this._destroyed || !data) return;
+    this.settlements = data;
+    this._buildSettlementIndex();
+    this._scheduleSettlementRefresh();
+  }
 
   /** Проєктує населені пункти в базові координати та складає просторовий індекс. */
   _buildSettlementIndex() {
@@ -495,11 +559,7 @@ export class MapView {
     const kinds = Array.isArray(raw.kinds) ? raw.kinds : [];
     const oblasts = Array.isArray(raw.oblasts) ? raw.oblasts : [];
     const districts = Array.isArray(raw.districts) ? raw.districts : [];
-    const cityPoints = (this.cities || []).map((city) => ({
-      name: city.name,
-      lat: city.lat,
-      lon: city.lon,
-    }));
+    const cityPoints = new Map(this.cities.map((city) => [city.name, city]));
     const grid = this._settlementGrid;
     const cell = SETTLEMENT_GRID_CELL;
 
@@ -507,11 +567,8 @@ export class MapView {
       if (!Array.isArray(row) || row.length < 5) continue;
       const [name, lat, lon, pop, kindIdx, oblastIdx, districtIdx] = row;
       // Міста вже мають власні підписи з CITIES — не дублюємо їх.
-      if (
-        cityPoints.some(
-          (city) => city.name === name && Math.abs(city.lat - lat) < 0.15 && Math.abs(city.lon - lon) < 0.2,
-        )
-      ) {
+      const city = cityPoints.get(name);
+      if (city && Math.abs(city.lat - lat) < 0.15 && Math.abs(city.lon - lon) < 0.2) {
         continue;
       }
       const point = this.projection([lon, lat]);
@@ -548,7 +605,7 @@ export class MapView {
     if (this._destroyed || this._labelsRefreshRaf != null) return;
     this._labelsRefreshRaf = requestAnimationFrame(() => {
       this._labelsRefreshRaf = null;
-      if (!this._destroyed) this._updateSettlementLabels();
+      if (!this._destroyed && !this._moving) this._updateSettlementLabels();
     });
   }
 
@@ -563,7 +620,8 @@ export class MapView {
     if (!pool.length) return;
 
     const hideAll = () => {
-      for (const node of pool) {
+      for (let i = 0; i < this._settlementActive; i++) {
+        const node = pool[i];
         if (node.g.style.display !== 'none') node.g.style.display = 'none';
         node.item = null;
       }
@@ -576,7 +634,7 @@ export class MapView {
 
     const t = this.transform;
     const k = t.k;
-    if (!this.projection || !this._settlementGrid.size || k < SETTLEMENT_MIN_ZOOM) {
+    if (!this.projection || !this._settlementGrid.size || k < SETTLEMENT_MIN_ZOOM || this.svg.classed('is-hide-settlements')) {
       hideAll();
       return;
     }
@@ -595,7 +653,9 @@ export class MapView {
         if (!bucket) continue;
         for (const item of bucket) {
           if (item.pop < minPop) break;
-          candidates.push(item);
+          const x = item.bx * k + t.x;
+          const y = item.by * k + t.y;
+          if (x >= -30 && x <= this.width + 30 && y >= -18 && y <= this.height + 18) candidates.push(item);
         }
       }
     }
@@ -657,7 +717,6 @@ export class MapView {
       if (used >= maxLabels) break;
       const sx = item.bx * k + t.x;
       const sy = item.by * k + t.y;
-      if (sx < -30 || sx > this.width + 30 || sy < -18 || sy > this.height + 18) continue;
       const kindIdx = item.kindIdx;
       const fontSize = SETTLEMENT_FONT_PX[kindIdx] ?? SETTLEMENT_FONT_PX[0];
       // Ширина з запасом під кирилицю; рамка перевірки охоплює і hit-прямокутник,
@@ -670,10 +729,15 @@ export class MapView {
 
       const node = pool[used];
       used += 1;
+      node.g.setAttribute('transform', `translate(${sx.toFixed(1)},${sy.toFixed(1)})`);
+      if (node.item === item) continue;
+      if (node === this._hoveredSettlement) {
+        this._hoveredSettlement = null;
+        this.handlers.onSettlementLeave?.();
+      }
       const variant = kindIdx === 2 ? 'city' : kindIdx === 1 ? 'town' : 'village';
       node.g.setAttribute('class', `settlement-label settlement-label--${variant}`);
       node.g.style.display = '';
-      node.g.setAttribute('transform', `translate(${sx.toFixed(1)},${sy.toFixed(1)})`);
       node.dot.setAttribute('r', kindIdx === 2 ? '2.1' : kindIdx === 1 ? '1.7' : '1.35');
       node.text.textContent = item.name;
       node.hit.setAttribute('width', hitWidth.toFixed(0));
@@ -682,7 +746,7 @@ export class MapView {
       node.by = item.by;
     }
 
-    for (let index = used; index < pool.length; index += 1) {
+    for (let index = used; index < this._settlementActive; index += 1) {
       const node = pool[index];
       if (node.g.style.display !== 'none') node.g.style.display = 'none';
       node.item = null;
@@ -721,7 +785,7 @@ export class MapView {
       this._zoomTier = tier;
       this.svg.node().setAttribute('data-zoom-tier', tier);
     }
-    const zoomLabel = `${k.toFixed(1)}:${tier}`;
+    const zoomLabel = `${k.toFixed(1)}:${tier}:${k >= 2.6}:${k >= 3.5}`;
     if (this._zoomLabel !== zoomLabel) {
       this._zoomLabel = zoomLabel;
       this.handlers.onZoomChange?.(k, tier);
@@ -741,8 +805,8 @@ export class MapView {
       item.g.node().setAttribute('transform', `translate(${x.toFixed(2)},${y.toFixed(2)})`);
     }
 
-    for (const node of this._settlementPool) {
-      if (!node.item) continue;
+    for (let i = 0; i < this._settlementActive; i++) {
+      const node = this._settlementPool[i];
       node.g.setAttribute(
         'transform',
         `translate(${(node.bx * k + tx).toFixed(1)},${(node.by * k + ty).toFixed(1)})`,
@@ -753,10 +817,10 @@ export class MapView {
       this._positionTarget(entry);
     }
 
-    // Під час руху камери підписи населених пунктів перебудовуємо не частіше ніж раз на ~120 мс.
-    if (this._settlementGrid.size) {
+    // Під час руху камери підписи населених пунктів перебудовуємо не частіше ніж раз на ~200 мс.
+    if (this._moving && this._settlementGrid.size && (this._settlementActive || k >= SETTLEMENT_MIN_ZOOM)) {
       const now = performance.now();
-      if (now - this._lastLabelsAt >= 120) this._updateSettlementLabels();
+      if (now - this._lastLabelsAt >= 200 || (this._settlementActive && k < SETTLEMENT_MIN_ZOOM)) this._updateSettlementLabels();
     }
   }
 
@@ -1286,25 +1350,20 @@ export class MapView {
     if (!this.projection) return;
     this._cancelMotion(true);
     const targetK = clamp(transform.k, ZOOM_MIN, ZOOM_MAX);
-    const target = zoomIdentity.translate(transform.x, transform.y).scale(targetK);
+    const target = this._constrain(zoomIdentity.translate(transform.x, transform.y).scale(targetK));
     const done = () => {
       this._motionRaf = null;
       this._finishZoom();
     };
-    if (prefersReducedMotion() || duration <= 0) {
+    if (!this.motionEnabled || prefersReducedMotion() || duration <= 0) {
       this.svg.call(this.zoomBehavior.transform, target);
       done();
       return;
     }
+    this._beginZoom();
     const from = this.transform;
     const start = performance.now();
-    const cx = this.width / 2;
-    const cy = this.height / 2;
-    // Центр огляду в координатах проєкції: зум навколо нього виглядає природно.
-    const w0x = (cx - from.x) / from.k;
-    const w0y = (cy - from.y) / from.k;
-    const w1x = (cx - target.x) / targetK;
-    const w1y = (cy - target.y) / targetK;
+    // Інтерполюємо зсув і масштаб разом, щоб точка подвійного кліку не дрейфувала.
     const logRatio = Math.log(targetK / from.k);
 
     const step = (now) => {
@@ -1320,9 +1379,10 @@ export class MapView {
         return;
       }
       const k = from.k * Math.exp(logRatio * e);
-      const wx = w0x + (w1x - w0x) * e;
-      const wy = w0y + (w1y - w0y) * e;
-      this.svg.call(this.zoomBehavior.transform, zoomIdentity.translate(cx - k * wx, cy - k * wy).scale(k));
+      const q = Math.abs(targetK - from.k) < 1e-6 ? e : (k - from.k) / (targetK - from.k);
+      const x = from.x + (target.x - from.x) * q;
+      const y = from.y + (target.y - from.y) * q;
+      this.svg.call(this.zoomBehavior.transform, zoomIdentity.translate(x, y).scale(k));
       this._motionRaf = requestAnimationFrame(step);
     };
     this._motionRaf = requestAnimationFrame(step);
@@ -1379,7 +1439,15 @@ export class MapView {
 
   zoomBy(factor, { duration = 240 } = {}) {
     if (!this.projection) return;
-    this._zoomAround(factor, this.width / 2, this.height / 2, duration);
+    const k = clamp((this._buttonZoom ?? this.transform.k) * factor, ZOOM_MIN, ZOOM_MAX);
+    if (k === this._buttonZoom) return;
+    if (Math.abs(k - this.transform.k) < 0.0001) {
+      this._stopMotion();
+      this._finishZoom();
+      return;
+    }
+    this._zoomAround(k / this.transform.k, this.width / 2, this.height / 2, duration);
+    if (this._motionRaf != null) this._buttonZoom = k;
   }
 
   /** Зсуває камеру на вказану відстань у пікселях екрана (клавіатурне панорамування). */
@@ -1405,6 +1473,8 @@ export class MapView {
 
   destroy() {
     this._destroyed = true;
+    if (this._gestureRaf != null) cancelAnimationFrame(this._gestureRaf);
+    this.container.parentElement?.classList.remove('is-moving');
     this._cancelMotion(true);
     if (this._labelsRefreshRaf != null) cancelAnimationFrame(this._labelsRefreshRaf);
     this._labelsRefreshRaf = null;
