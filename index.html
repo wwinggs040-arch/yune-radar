@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#070b14" />
+    <meta name="theme-color" content="#101010" />
     <meta name="color-scheme" content="dark" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -30,6 +30,117 @@
     <link rel="modulepreload" crossorigin href="/yune-radar/assets/d3-D07UqBW9.js">
     <link rel="stylesheet" crossorigin href="/yune-radar/assets/style-6qomdHh5.css">
       <script>window.__YUNE_EMBED__ = { apiBase: "https://yune-radar.onrender.com" };</script>
+    <style id="yune-silver">
+/* Yune — silver glass */
+html:root {
+  color-scheme: dark;
+  --bg-0:#090909; --bg-1:#101010; --bg-2:#181818; --bg-3:#212121; --bg-4:#303030;
+  --text:#fff; --text-dim:#d5d5d5; --text-faint:#ababab;
+  --line:rgba(255,255,255,.12); --line-strong:rgba(255,255,255,.29);
+  --accent-a:#fff; --accent-b:#bbb;
+  --accent-a-soft:#ffffff15; --accent-b-soft:#ffffff0a;
+  --accent-a-border:#ffffff47; --accent-b-border:#ffffff38;
+  --accent-a-glow:transparent; --accent-b-glow:transparent;
+  --red:#ff5252; --amber:#ffd24e;
+}
+html[data-theme=cyber] { --accent-a-soft:#ffffff25; --accent-b:#eee }
+html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
+#app { background:radial-gradient(ellipse at 24% 0%,#212121, #090909 66%); accent-color:white }
+#app :is(.panel,.topbar,.glass,.layerbar__inner,.map-btn,.map-zoom-readout,.tooltip,.settings__card,.toast) {
+  background:linear-gradient(135deg,#202020cd,#101010cc);
+  border:1px solid rgba(255,255,255,.12);
+  box-shadow:0 12px 30px -12px #0009,inset 0 1px #ffffff05;
+  -webkit-backdrop-filter:blur(20px);
+  backdrop-filter:blur(20px);
+}
+#app .topbar { border-width:0 0 1px }
+#app :is(.panel > :not(.hero),.topbar,.settings,.map-hud,.map-compass,.map-controls,.layerbar,.map-loading,.tooltip,.toast-stack,.map-attribution,.target,.forecast,.snow-layer) { filter:grayscale(1) }
+#app :is(.topbar,.panel,.settings,.layerbar,.glass,.map-controls) * { text-shadow:none; box-shadow:none }
+#app :is(.topbar,.panel,.settings,.layerbar,.glass,.map-controls) :is(svg,i,.status-pill__dot,.hero__title span,.static-glyph) { filter:none }
+#app .topbar::after, #app .hero::before, #app .hero__shade::after { display:none }
+#app .brand__name, #app .hero__title span { background:none; color:white; -webkit-text-fill-color:currentColor }
+#app .brand__name { letter-spacing:.055em }
+#app .brand__avatar { background:#ddd; padding:1px }
+#app .hero { background:#121212; border-color:var(--line); border-radius:15px }
+#app .hero__img { filter:grayscale(1) contrast(1.1) brightness(1.12) }
+#app .hero__shade { background:linear-gradient(90deg,#101010 1%,#101010ef 28%,#10101088 53%,transparent 78%),linear-gradient(0deg,#101010ed,transparent 54%) }
+#app .hero__title { letter-spacing:-.035em }
+#app .hero__title span { font-weight:400 }
+#app .hero__eyebrow { filter:grayscale(1); color:#eee; letter-spacing:.13em }
+#app .hero__sub { color:#ddd; max-width:23ch }
+#app :is(.stat,.icon-btn,.tab,.segmented,.layer-chip,.switch,.alert-row,.target-row) { background:#ffffff07; border-color:var(--line) }
+#app .stat { border-radius:14px }
+#app .stat::before, #app .stat::after { display:none }
+#app :is(.stat__icon,.stat__value,.stat__label,.icon-btn,.alert-row__name,.tab,.layer-chip,.status-pill) { color:white }
+#app :is(.stat__hint,.brand__tag,.clock__date,.hero__legend span) { color:#bbb }
+#app :is(.stat:hover,.icon-btn:hover,.map-btn:hover,.map-btn[aria-pressed=true],.icon-btn[aria-pressed=true],.layer-chip.is-active,.alert-row.is-active,.target-row.is-active) { background:#383838; border-color:#ffffff55 }
+#app :is(.tab.is-active,.segmented__btn.is-active,.switch-input:checked + .switch) { background:#eee; border-color:#eee; color:#111 }
+#app .tab.is-active * { color:#111 }
+#app .switch-input:checked + .switch::after { background:#111 }
+#app .switch { background:#424242 }
+#app .map-shell { background:radial-gradient(ellipse at 50% 44%,#191919,#090909 80%) }
+#app .map-shell::before { opacity:.36; filter:grayscale(1); background-size:64px 64px }
+#app .map-shell::after { filter:grayscale(1) }
+#app .map-radar-sweep { filter:grayscale(1); opacity:.085 }
+#app .snow-layer { opacity:.13 }
+#app .zone--none { fill:#292929; stroke:#505050 }
+#app .zone--none:hover { fill:#404040 }
+#app .zone--red { fill:#a6232b; stroke:#ff6363 }
+#app .zone--yellow { fill:#987014; stroke:#ffd24e }
+#app .zone.is-selected, #app .zone:focus-visible { stroke:white; stroke-width:2px }
+#app :is(.city-label,.settlement-label,.landmark-label) { filter:grayscale(1) }
+#app .swatch--red { background:#ef4444 }
+#app .swatch--yellow { background:#ffd24e }
+#app .swatch--idle { background:#333 }
+#app .swatch { box-shadow:none; border-color:#ffffff40 }
+#app .target__glyph { fill:white; stroke:#080808; filter:none }
+#app .target__halo { opacity:0 }
+#app .target__plate { fill:#111 }
+#app .target.is-selected .target__ring { stroke:white; opacity:1 }
+#app .trajectory { stroke:#ddd; stroke-width:1.1px }
+#app .forecast__path { stroke:white; stroke-dasharray:4 5; stroke-width:1.25px; filter:none }
+#app .forecast.is-selected .forecast__path { stroke-width:1.8px }
+#app .forecast__dot { fill:white }
+@media(min-width:961px) {
+  #app .panel { margin:12px 0 12px 12px; border-radius:21px; padding:12px }
+  #app .map-shell { margin:12px; border-radius:21px; border:1px solid #ffffff14 }
+}
+@media(max-width:960px) {
+  #app .panel { border-radius:20px 20px 0 0; border-bottom:0 }
+}
+#app .hero__title span { display:block; letter-spacing:.015em }
+#app .hero__sub { max-width:19ch }
+#app .hero__legend { color:white }
+#app .hero__content { padding-bottom:14px }
+#app .status-pill__text { display:inline; color:#fff }
+#app .map-radar-sweep { opacity:.035 }
+#app .snow-layer { opacity:.045 }
+#app .map-legend__row--forecast { filter:grayscale(1) }
+@media(max-width:600px) {
+  #app .brand__tag, #app .topbar__spacer { display:none }
+  #app .brand__name { font-size:11px; letter-spacing:0 }
+  #app .brand { gap:6px }
+  #app .topbar { padding-inline:8px; gap:4px; justify-content:space-between }
+  #app .status-pill { padding:5px; font-size:8px; gap:3px }
+  #app .topbar__right, #app .topbar__actions { gap:3px }
+}
+@media(max-width:425px) {
+  #app .brand__name { white-space:normal; display:block; width:52px; line-height:1.25 }
+  #app .brand__avatar { width:30px; height:30px }
+  #app .status-pill { max-width:76px; white-space:normal }
+}
+@media(max-width:369px) {
+  #app .brand__avatar { display:none }
+  #app .tabs { gap:2px }
+  #app .tab { padding-inline:2px; gap:3px; font-size:10px }
+  #app .stat { padding-inline:6px }
+}
+#app .hero__legend .swatch { border:0 }
+#app .panel { scrollbar-color:#555 transparent }
+#app .theme-option[data-theme-option=aurora] { --sw-a:#fff!important; --sw-b:#aaa!important }
+#app .theme-option[data-theme-option=cyber] { --sw-a:#fff!important; --sw-b:#eee!important }
+#app .theme-option[data-theme-option=ember] { --sw-a:#999!important; --sw-b:#555!important }
+    </style>
   </head>
   <body>
     <div class="app" id="app" data-connection="connecting" data-tab="alerts">
@@ -261,19 +372,19 @@
               <h3 class="settings__section-title" id="settings-appearance"><span data-icon="palette"></span>Вигляд</h3>
 
               <div class="settings__field">
-                <div class="settings__label">Тема акценту</div>
-                <div class="theme-picker" id="theme-picker" role="radiogroup" aria-label="Тема акценту">
+                <div class="settings__label">Контраст акцентів</div>
+                <div class="theme-picker" id="theme-picker" role="radiogroup" aria-label="Контраст акцентів">
                   <button class="theme-option is-active" type="button" role="radio" aria-checked="true" data-theme-option="aurora" style="--sw-a:#ff4d8d;--sw-b:#4cc9ff">
                     <span class="theme-option__preview" aria-hidden="true"><i></i><i></i><i></i></span>
-                    <span class="theme-option__name">Аврора</span>
+                    <span class="theme-option__name">Срібло</span>
                   </button>
                   <button class="theme-option" type="button" role="radio" aria-checked="false" data-theme-option="cyber" style="--sw-a:#22d3ee;--sw-b:#8b5cf6">
                     <span class="theme-option__preview" aria-hidden="true"><i></i><i></i><i></i></span>
-                    <span class="theme-option__name">Кібер</span>
+                    <span class="theme-option__name">Лід</span>
                   </button>
                   <button class="theme-option" type="button" role="radio" aria-checked="false" data-theme-option="ember" style="--sw-a:#ffb020;--sw-b:#ff5a36">
                     <span class="theme-option__preview" aria-hidden="true"><i></i><i></i><i></i></span>
-                    <span class="theme-option__name">Захід</span>
+                    <span class="theme-option__name">Графіт</span>
                   </button>
                 </div>
               </div>
