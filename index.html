@@ -26,10 +26,6 @@
     <link rel="manifest" href="/yune-radar/manifest.webmanifest" />
     <link rel="preload" as="image" href="/yune-radar/img/yune.webp" type="image/webp" />
     <link rel="preload" as="image" href="/yune-radar/img/yune-avatar.webp" type="image/webp" />
-    <script type="module" crossorigin src="/yune-radar/assets/index-CGhdHztP.js"></script>
-    <link rel="modulepreload" crossorigin href="/yune-radar/assets/d3-D07UqBW9.js">
-    <link rel="stylesheet" crossorigin href="/yune-radar/assets/style-6qomdHh5.css">
-      <script>window.__YUNE_EMBED__ = { apiBase: "https://yune-radar.onrender.com" };</script>
     <style id="yune-silver">
 /* Yune — silver glass */
 html:root {
@@ -45,16 +41,16 @@ html:root {
 }
 html[data-theme=cyber] { --accent-a-soft:#ffffff25; --accent-b:#eee }
 html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
-#app { background:radial-gradient(ellipse 380px 440px at 6% 8%,#282828,transparent), #000; accent-color:white }
+#app { background:radial-gradient(ellipse 38% 75% at 2% 2%,#505055,transparent),radial-gradient(ellipse 33% 52% at 19% 98%,#28282b,transparent),#080809; accent-color:white }
 #app :is(.panel,.topbar,.glass,.layerbar__inner,.map-btn,.map-zoom-readout,.tooltip,.settings__card,.toast) {
-  background:linear-gradient(125deg,#ffffff14,transparent 38%,#ffffff03 70%,#ffffff0a),rgba(0,0,0,.68);
+  background:linear-gradient(130deg,#ffffff20,transparent 45%,#ffffff09),rgba(12,12,14,.53);
   border:1px solid rgba(255,255,255,.12);
   box-shadow:0 10px 26px #0009,inset 0 1px #ffffff24,inset 0 -1px #ffffff08;
-  -webkit-backdrop-filter:blur(24px) contrast(1.18);
-  backdrop-filter:blur(24px) contrast(1.18);
+  -webkit-backdrop-filter:blur(16px);
+  backdrop-filter:blur(16px);
 }
-#app .topbar { border-width:0 0 1px; background:#000d; box-shadow:inset 0 -1px #ffffff08 }
-#app :is(.panel > :not(.hero),.topbar,.settings,.map-hud,.map-compass,.map-controls,.layerbar,.map-loading,.tooltip,.toast-stack,.map-attribution,.target,.forecast,.snow-layer) { filter:grayscale(1) }
+#app .topbar { border-width:0 0 1px; background:#09090a91; box-shadow:inset 0 -1px #ffffff08 }
+#app :is(.panel > :not(.hero),.topbar,.settings,.map-hud,.map-compass,.map-controls,.layerbar,.map-loading,.tooltip,.toast-stack,.map-attribution,.target,.forecast) { filter:grayscale(1) }
 #app :is(.topbar,.panel,.settings,.layerbar,.glass,.map-controls) * { text-shadow:none; box-shadow:none }
 #app :is(.topbar,.panel,.settings,.layerbar,.glass,.map-controls) :is(svg,i,.status-pill__dot,.hero__title span,.static-glyph) { filter:none }
 #app .topbar::after, #app .hero::before, #app .hero__shade::after { display:none }
@@ -78,17 +74,21 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
 #app .tab.is-active * { color:#111 }
 #app .switch-input:checked + .switch::after { background:#111 }
 #app .switch { background:#424242 }
-#app .map-shell { background:radial-gradient(ellipse at 50% 48%,#0a0a0a,#000 68%) }
+#app .map-shell { background:radial-gradient(ellipse 65% 65% at 78% 6%,#303035,transparent),radial-gradient(ellipse 55% 70% at 10% 88%,#202024,transparent),#080809 }
 #app .map-shell::before { opacity:.25; filter:grayscale(1); background-size:64px 64px }
 #app .map-shell::after { filter:grayscale(1) }
-#app .map-radar-sweep { filter:grayscale(1); opacity:.085 }
-#app .snow-layer { opacity:.13 }
-#app .zone--none { fill:#141414; stroke:#494949 }
+
+
+#app .zone--none { fill:#202023; stroke:#525256 }
 #app .zone--none:hover { fill:#313131 }
 #app .zone--red { fill:#ae1b24; stroke:#ff6363 }
 #app .zone--yellow { fill:#9f7409; stroke:#ffd24e }
 #app .zone.is-selected, #app .zone:focus-visible { stroke:white; stroke-width:2px }
-#app :is(.city-label,.settlement-label,.landmark-label) { filter:grayscale(1) }
+#app .city-dot { stroke:#171717; fill:#fff }
+#app .city-label text { fill:#fff; stroke:#080808 }
+#app .landmark-label text { fill:#ffffff75 }
+#app .settlement-label :is(text,circle) { fill:#ddd; stroke:#101010 }
+#app .settlement-label:hover :is(text,circle) { fill:#fff }
 #app .swatch--red { background:#ef4444 }
 #app .swatch--yellow { background:#ffd24e }
 #app .swatch--idle { background:#141414 }
@@ -102,8 +102,8 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
 #app .forecast.is-selected .forecast__path { stroke-width:1.8px }
 #app .forecast__dot { fill:white }
 @media(min-width:961px) {
-  #app .panel { margin:12px 0 12px 12px; border-radius:21px; padding:12px }
-  #app .map-shell { margin:0; border:0 }
+  #app .panel { margin:10px 8px 10px 10px; border-radius:21px; padding:12px }
+  #app .map-shell { margin:8px 8px 8px 0; border-radius:21px; border:1px solid #ffffff21 }
 }
 @media(max-width:960px) {
   #app .panel { border-radius:20px 20px 0 0; border-bottom:0 }
@@ -113,8 +113,8 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
 #app .hero__legend { color:white }
 #app .hero__content { padding-bottom:14px }
 #app .status-pill__text { display:inline; color:#fff }
-#app .map-radar-sweep { opacity:.025 }
-#app .snow-layer { opacity:.025 }
+
+
 #app .map-legend__row--forecast { filter:grayscale(1) }
 @media(max-width:600px) {
   #app .brand__tag, #app .topbar__spacer { display:none }
@@ -142,7 +142,7 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
 #app .theme-option[data-theme-option=ember] { --sw-a:#999!important; --sw-b:#555!important }
 
 #app .panel {
-  background:linear-gradient(155deg,#ffffff0e,transparent 33%),#000a;
+  background:linear-gradient(150deg,#ffffff14,transparent 40%,#ffffff05),#08080a70;
   border-color:#ffffff26;
 }
 #app .hero { border-color:#ffffff36; background:#000 }
@@ -152,7 +152,7 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
 #app .stat { border-color:#ffffff30 }
 #app .stat__icon { opacity:1 }
 #app .stat__hint, #app .brand__tag { color:#cecece }
-#app :is(.tabs,.segmented,.search,.tab:not(.is-active)) { background:#000 }
+#app :is(.tabs,.segmented,.search,.tab:not(.is-active)) { background:#0004 }
 #app .tab.is-active .tab__count { background:#111; color:white }
 #app .map-btn, #app .icon-btn { color:#fff; border-color:#ffffff32 }
 #app :is(.map-btn[aria-pressed=true],.icon-btn[aria-pressed=true],.layer-chip.is-active) {
@@ -168,10 +168,64 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
 #app :is(.stat,.icon-btn,.map-btn,.glass,.layerbar__inner,.hero) {
   box-shadow:inset 0 1px #ffffff26, inset 1px 0 #ffffff09, 0 6px 18px #0005;
 }
-#app .stat { background:linear-gradient(140deg,#ffffff16,transparent 44%,#ffffff04),#0008 }
+#app .stat { background:linear-gradient(140deg,#ffffff1b,transparent 54%,#ffffff04),#10101250 }
 #app .stat:hover { background:#171717 }
 #app .toast { background:#060606ef }
+/* Winter glass */
+#app .map-canvas { contain:strict; transform:translateZ(0) }
+#app .map-shell::before { filter:none; opacity:.32 }
+#app .map-shell::after { display:none }
+#app .map-radar-sweep {
+  background:conic-gradient(transparent 295deg,#ffffff0d 359deg,transparent);
+  opacity:.48; filter:none; mask-image:none; inset:2%;
+}
+#app .map-shell[data-scan="off"] .map-radar-sweep { display:none }
+#app:has(.map-shell.is-moving) :is(.panel,.topbar,.toast,.tooltip) {
+  backdrop-filter:none; -webkit-backdrop-filter:none;
+}
+#app .map-shell.is-moving :is(.snow-layer,.map-radar-sweep) { visibility:hidden }
+#app .map-shell.is-moving :is(.snow-flake,.map-radar-sweep) { animation-play-state:paused }
+#app .map-shell.is-moving :is(.glass,.map-btn,.layerbar__inner,.map-zoom-readout) {
+  backdrop-filter:none; -webkit-backdrop-filter:none; background-color:#111114ba;
+}
+#app .map-shell.is-moving :is(.zone,.city-label) { transition:none }
+#app .snow-layer { opacity:.76; contain:strict; container-type:size }
+#app .snow-flake { color:#fff; font-variant-emoji:text; filter:grayscale(1); text-shadow:none; animation-name:winter-fall }
+#app .snow-flake--dot { filter:none; width:1em; height:1em; background:#fff; border-radius:50% }
+@keyframes winter-fall {
+  from { transform:translate3d(0,0,0) }
+  to { transform:translate3d(var(--drift),115vh,0) rotate(var(--spin));
+       transform:translate3d(var(--drift),115cqh,0) rotate(var(--spin)) }
+}
+#app .winter-trim, #winter-title, #app.is-newyear-season .regular-title { display:none }
+#app.is-newyear-season :is(.winter-trim,#winter-title) { display:block }
+#app .winter-trim { position:absolute; z-index:2; right:1%; top:0; width:28%; color:white; pointer-events:none; filter:drop-shadow(0 1px 2px #0009) }
+#app.is-newyear-season .hero__eyebrow { font-size:10px; color:white; letter-spacing:.09em }
+#app.is-newyear-season .hero__eyebrow i { display:none }
+#app.is-newyear-season .hero__eyebrow::before { content:'❄︎'; font-size:16px }
+#app .map-btn:hover, #app .icon-btn:hover { border-color:#ffffff75 }
+#app .map-btn:active { transform:scale(.95) }
+#app .map-attribution { color:#b0b0b0 }
+#app .map-attribution a { color:#eee }
+#app .map-zoom-readout { font-variant-numeric:tabular-nums }
+@media (prefers-reduced-motion:reduce) {
+  #app .map-radar-sweep, #app .snow-layer { display:none }
+}
+@media (max-width:960px) {
+  #app .snow-flake:nth-child(n+29) { display:none }
+  #app .map-shell { border:0; border-radius:0 0 16px 16px }
+  #app .panel { margin:6px 6px 0; padding-inline:10px }
+  #app .hero__eyebrow { white-space:nowrap }
+}
+@media (max-width:370px) {
+  #app .panel { margin-inline:0 }
+  #app .hero__sub { font-size:11px }
+}
     </style>
+    <script type="module" crossorigin src="/yune-radar/assets/index-DnWXTcsm.js"></script>
+    <link rel="modulepreload" crossorigin href="/yune-radar/assets/d3-D07UqBW9.js">
+    <link rel="stylesheet" crossorigin href="/yune-radar/assets/style-6qomdHh5.css">
+      <script>window.__YUNE_EMBED__ = { apiBase: "https://yune-radar.onrender.com" };</script>
   </head>
   <body>
     <div class="app" id="app" data-connection="connecting" data-tab="alerts">
@@ -223,8 +277,19 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
               fetchpriority="high"
             />
             <div class="hero__shade"></div>
+            <svg class="winter-trim" viewBox="0 0 110 108" aria-hidden="true" fill="none" stroke="currentColor">
+              <path d="M16 0v25m40-25v50m36-50v18" opacity=".68"/>
+              <g fill="currentColor" stroke="none">
+                <path d="M16 22q1 10 8 11-7 1-8 11-1-10-8-11 7-1 8-11M92 17q1 6 6 7-5 1-6 7-1-6-6-7 5-1 6-7"/>
+                <circle cx="9" cy="65" r="1.5"/><circle cx="74" cy="37" r="1.6"/><circle cx="36" cy="15" r="1.2"/>
+              </g>
+              <g transform="translate(56 66)" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round">
+                <path id="ice-branch" d="M0-16V16M-5-12l5 5 5-5M-5 12l5-5 5 5"/>
+                <use href="#ice-branch" transform="rotate(60)"/><use href="#ice-branch" transform="rotate(-60)"/>
+              </g>
+            </svg>
             <div class="hero__content">
-              <span class="hero__eyebrow"><i></i>Аніме-радар тривог · 24/7</span>
+              <span class="hero__eyebrow"><i></i><span class="regular-title">Аніме-радар тривог · 24/7</span><span id="winter-title"></span></span>
               <h1 class="hero__title" id="hero-title">YUNE <span>RADAR</span></h1>
               <p class="hero__sub">Тривоги, шахеди, ракети та БпЛА над Україною — у реальному часі</p>
               <div class="hero__legend" aria-hidden="true">
@@ -539,7 +604,7 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
               <h3 class="settings__section-title" id="settings-newyear-title"><span data-icon="snowflake"></span>Новорічний настрій</h3>
               <div class="settings__switches">
                 <label class="switch-row">
-                  <span class="switch-row__text"><span class="switch-row__name">Снігопад на карті</span><span class="switch-row__desc">Святкові сніжинки в новорічний сезон</span></span>
+                  <span class="switch-row__text"><span class="switch-row__name">Снігопад на карті</span><span class="switch-row__desc">Легкий сніг за ввімкнених анімацій. Під час масштабування діє пауза.</span></span>
                   <input class="switch-input" type="checkbox" data-extra-setting="snow" checked />
                   <span class="switch" aria-hidden="true"></span>
                 </label>
