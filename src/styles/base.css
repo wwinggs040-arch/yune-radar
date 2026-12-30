@@ -3269,7 +3269,7 @@ html[data-theme='ember'] {
 #app .alert-row__timer { font-variant-numeric: tabular-nums }
 #app .alert-toolbar .segmented__btn:not(.is-active) { color: #d4d4d8 }
 #app .alert-toolbar .segmented__btn.is-active { background: #fff; color: #111 }
-#app #alert-filter [data-filter]:not([data-filter=all])::before {
+#app #alert-filter :is([data-filter=red],[data-filter=yellow])::before {
   content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
   background: #ff6168; margin-right: 6px; vertical-align: 1px;
 }
