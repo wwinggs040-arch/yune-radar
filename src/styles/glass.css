@@ -1,0 +1,641 @@
+#app[data-skin] {
+  --panel-w: clamp(338px, 25vw, 380px);
+  --sky: #41454e;
+  --sea: #0b0c10;
+  --land: #2e3239;
+  --edge: #9399a5;
+  --ice: #c1d3ed;
+  --pane: linear-gradient(135deg, #ffffff18, transparent 54%, #ffffff06), rgb(12 13 17 / var(--yr-alpha));
+  background: radial-gradient(ellipse at top left, var(--sky), transparent 54%), var(--sea);
+}
+#app[data-skin='OLED'] {
+  --sky: #090909;
+  --sea: #000;
+  --land: #171717;
+  --edge: #888;
+  --ice: #fff;
+}
+#app[data-skin='Sakura'] {
+  --sky: #654654;
+  --sea: #180e16;
+  --land: #473440;
+  --edge: #d4afc3;
+  --ice: #ffcde7;
+}
+#app[data-skin='Winter'] {
+  --sky: #506981;
+  --sea: #0c1520;
+  --land: #364f63;
+  --edge: #a8c6df;
+  --ice: #d3eaff;
+}
+#app[data-skin='Midnight'] {
+  --sky: #282756;
+  --sea: #080918;
+  --land: #222345;
+  --edge: #918fbd;
+  --ice: #cec0ff;
+}
+#app[data-skin] .map-shell {
+  background:
+    radial-gradient(ellipse at 72% -45%, var(--sky), transparent 64%),
+    radial-gradient(ellipse at -45% 115%, var(--sky), transparent 54%), var(--sea);
+}
+#app[data-skin] :is(.panel, .glass, .topbar, .map-btn, .layerbar__inner, .map-zoom-readout),
+#app[data-skin] #map-legend,
+#app[data-skin] #map-hud {
+  background: var(--pane);
+  -webkit-backdrop-filter: blur(var(--yr-blur));
+  backdrop-filter: blur(var(--yr-blur));
+  border-color: #ffffff29;
+}
+#app[data-skin] .hero {
+  height: clamp(165px, 22vh, 212px);
+}
+#app[data-art='portrait'] .hero__img {
+  object-position: 50% 35%;
+  width: 75%;
+  left: auto;
+  right: 0;
+}
+#app[data-art='minimal'] .hero__img {
+  display: none;
+}
+#app[data-art='minimal'] .hero {
+  background:
+    repeating-radial-gradient(circle at 82% 50%, transparent 0 15px, #ffffff1c 16px 17px), var(--sky);
+}
+#app[data-skin] .skeleton-row {
+  background: linear-gradient(110deg, #ffffff06 35%, #ffffff14 50%, #ffffff06 65%);
+  background-size: 220% 100%;
+}
+#app[data-skin] .zone--none {
+  fill: var(--land);
+  stroke: var(--edge);
+  stroke-opacity: 0.42;
+}
+#app[data-skin] .zone--none:hover {
+  fill: var(--sky);
+  stroke-opacity: 1;
+}
+#app[data-skin] .zone.is-selected {
+  stroke: white;
+  stroke-opacity: 1;
+}
+.yr-water,
+.yr-lines {
+  pointer-events: none;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+}
+.yr-water {
+  fill: #78b9de;
+  opacity: 0.56;
+  stroke: #86c9ee;
+  stroke-width: 0.55;
+}
+.yr-lines {
+  stroke: var(--edge);
+  stroke-width: 1;
+  opacity: 0.74;
+  fill: none;
+}
+#app[data-water='false'] .yr-water {
+  display: none;
+}
+#app[data-skin] .swatch--idle {
+  background: var(--land);
+}
+#app[data-skin] #map-hud {
+  left: 50%;
+  right: auto;
+  top: 13px;
+  transform: translateX(-50%);
+  border-radius: 30px;
+  filter: none;
+  max-width: 44%;
+  padding: 9px 16px;
+  gap: 10px;
+}
+#app #map-hud.is-live .map-hud__dot {
+  background: #9de5c4;
+}
+#app #map-hud.is-stale .map-hud__dot {
+  background: #ffd46f;
+}
+#app #map-hud.is-offline .map-hud__dot {
+  background: #ff7078;
+}
+#app #map-hud .map-hud__sub {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#app #map-hud .map-hud__text {
+  min-width: 0;
+}
+.yr-tools,
+#focusMap {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  top: 14px;
+  z-index: 15;
+  border-radius: 24px;
+  color: #fff;
+}
+.yr-tools {
+  left: 14px;
+  padding: 4px;
+  gap: 2px;
+}
+.yr-tools button,
+#focusMap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: none;
+  background: none;
+  color: white;
+  cursor: pointer;
+  font: 750 12px var(--font-ui);
+  border-radius: 24px;
+  height: 38px;
+  padding: 0 10px;
+}
+#focusMap {
+  right: 78px;
+  width: 46px;
+  height: 46px;
+}
+.yr-tools svg,
+#focusMap svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+.yr-tools button:hover,
+.yr-tools button[aria-pressed='true'],
+#app #focusMap:hover {
+  background: #ffffff21;
+}
+#ruler {
+  position: absolute;
+  left: 18px;
+  bottom: 41px;
+  z-index: 10;
+  pointer-events: none;
+  border: solid #fffc;
+  border-width: 0 1px 1px;
+  height: 6px;
+  text-align: center;
+  font: 750 10px/0 var(--font-ui);
+  color: white;
+  text-shadow: 0 1px 3px black;
+  white-space: nowrap;
+  padding-bottom: 9px;
+}
+#app.fold .panel,
+#app.clean :is(.panel, .topbar, .yr-tools, .map-compass, .layerbar, .map-controls, #map-legend, #ruler) {
+  display: none;
+}
+#app:is(.fold, .clean) .layout {
+  grid-template-columns: 1fr;
+}
+#app.fold .map-shell {
+  margin-left: 8px;
+}
+#app.clean .map-shell {
+  margin: 0;
+  height: 100dvh;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+}
+#app.clean #focusMap {
+  right: 12px;
+  background: #fff;
+  color: #111;
+}
+#app .map-shell:fullscreen #collapse {
+  display: none;
+}
+#app .tabpanel:not([hidden]) {
+  animation: yr-enter 0.2s ease-out;
+}
+@keyframes yr-enter {
+  from {
+    opacity: 0.55;
+    transform: translateY(4px);
+  }
+}
+#app[data-eco='true'] :is(.snow-layer, .map-radar-sweep) {
+  display: none;
+}
+#app[data-eco='true'],
+#app:has(.map-shell.is-moving) {
+  --yr-blur: 0px !important;
+}
+#app[data-eco='true'] * {
+  animation: none !important;
+  transition: none !important;
+}
+.yr-box {
+  width: min(540px, 94vw);
+  max-width: 94vw;
+  max-height: 89dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: auto;
+  padding: 21px;
+  background: linear-gradient(150deg, var(--sky), #17181dfc 32%);
+  color: #fff;
+  border: 1px solid #ffffff35;
+  border-radius: 26px;
+  font: 600 14px/1.5 var(--font-ui);
+  box-shadow: 0 30px 90px #000b;
+}
+.yr-box::backdrop {
+  background: #030408a6;
+  backdrop-filter: blur(7px);
+}
+.yr-box header,
+.yr-options label,
+.yr-row,
+.yr-switch,
+.yr-pair {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+.yr-box h2 {
+  font:
+    650 20px/1.45 Unbounded,
+    sans-serif;
+  letter-spacing: -0.04em;
+  margin: 4px 0 0;
+}
+.yr-box small {
+  display: block;
+  color: var(--ice);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  font-weight: 800;
+}
+.yr-box :is(button, select, input[type='search']),
+.yr-options select {
+  border: 1px solid #ffffff20;
+  background: #ffffff0d;
+  color: white;
+  border-radius: 13px;
+  cursor: pointer;
+  padding: 9px 11px;
+  font: inherit;
+}
+.yr-box header button {
+  border-radius: 50%;
+  font: 24px/1 var(--font-ui);
+  width: 44px;
+  height: 44px;
+}
+.yr-box :is(button:hover, button[aria-pressed='true']) {
+  background: white;
+  color: #111;
+}
+.yr-box option,
+.yr-options option {
+  background: #151519;
+  color: #fff;
+}
+.yr-options {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+.yr-options select {
+  padding: 6px 10px;
+}
+.yr-options input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  accent-color: #fff;
+}
+.yr-options input[type='range'] {
+  width: 42%;
+}
+#app #placeQuery {
+  display: block;
+  margin: 18px 0;
+  width: 100%;
+  font-size: 16px;
+  cursor: text;
+}
+#placeResults small {
+  margin: 15px 0 7px;
+}
+.yr-row,
+.yr-hit {
+  border-bottom: 1px solid #ffffff13;
+  padding: 4px 0;
+}
+.yr-row button,
+.yr-box .yr-hit {
+  background: none;
+  border: none;
+  padding: 9px 6px;
+}
+.yr-row [data-fav] {
+  font-size: 19px;
+  width: 38px;
+}
+.yr-row [data-region] {
+  flex: 1;
+  text-align: left;
+}
+.yr-row [data-info] {
+  font-size: 12px;
+  color: var(--ice);
+}
+.yr-hit {
+  width: 100%;
+  display: block;
+  text-align: left;
+}
+.yr-hit span {
+  display: block;
+  font-size: 12px;
+  opacity: 0.72;
+}
+#archive {
+  width: min(620px, 94vw);
+}
+.yr-switch {
+  margin-top: 16px;
+}
+.yr-switch button,
+.yr-pair > div {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+.yr-map {
+  position: relative;
+  background: #08090d8c;
+  border-radius: 18px;
+  margin-top: 13px;
+  padding: 32px 0 5px;
+}
+#pastMap {
+  width: 100%;
+  height: min(30dvh, 360px);
+  display: block;
+}
+#pastMap path {
+  stroke: #9999a4;
+  stroke-width: 1;
+  cursor: pointer;
+}
+#pastMap path.chosen,
+#pastMap path:hover {
+  stroke: #fff;
+  stroke-width: 3;
+}
+#pastTime {
+  position: absolute;
+  top: 8px;
+  left: 0;
+  width: 100%;
+  text-align: center;
+  font-size: 13px;
+}
+#scrub {
+  width: 100%;
+  margin-top: 12px;
+  accent-color: white;
+}
+.yr-box p {
+  color: #d0d1d7;
+  font-size: 12px;
+  margin: 10px 0 14px;
+}
+.yr-pair {
+  align-items: stretch;
+}
+.yr-pair > div {
+  background: #ffffff08;
+  border-radius: 14px;
+  padding: 10px;
+  font-size: 12px;
+}
+.yr-pair select {
+  width: 100%;
+  margin-bottom: 8px;
+  font-weight: 750;
+}
+.yr-pair b {
+  font-size: 15px;
+}
+#calendar {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 4px;
+  margin-top: 8px;
+}
+#calendar button {
+  padding: 6px 0;
+  font-size: 12px;
+  border-radius: 8px;
+  color: #fff;
+  text-shadow: 0 1px 3px #000;
+}
+#calendar button:hover {
+  border-color: #fff;
+}
+@media (min-width: 961px) and (max-width: 1230px) {
+  .yr-tools button span:last-child {
+    display: none;
+  }
+}
+@media (max-width: 960px) {
+  #app[data-skin] .hero {
+    height: 142px;
+  }
+  #collapse {
+    display: none;
+  }
+  #app.fold:not(.clean) .panel {
+    display: flex;
+  }
+  #app.fold .map-shell {
+    margin-left: 0;
+  }
+  #ruler {
+    bottom: 78px;
+    left: 14px;
+  }
+  #app[data-skin] #map-legend {
+    bottom: 108px;
+  }
+}
+@media (max-width: 760px) {
+  .yr-tools button span:last-child,
+  #app .map-compass {
+    display: none;
+  }
+  .yr-tools {
+    left: 8px;
+    top: 10px;
+    padding: 2px;
+    gap: 0;
+  }
+  .yr-tools button {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+  }
+  #focusMap {
+    top: 10px;
+    right: 8px;
+    width: 42px;
+    height: 42px;
+  }
+  #app[data-skin] #map-hud {
+    top: 10px;
+    left: calc(50% + 17px);
+    max-width: calc(100% - 185px);
+    height: 42px;
+    padding: 6px 11px;
+    gap: 6px;
+  }
+  #app #map-hud .hud-more {
+    display: none;
+  }
+  #app #map-hud .map-hud__title {
+    font-size: 9px;
+    white-space: nowrap;
+  }
+  #app #map-hud .map-hud__sub {
+    font-size: 9px;
+  }
+  #app .ballistic {
+    top: 58px;
+  }
+  #app.clean #map-hud {
+    left: 44%;
+    max-width: 70%;
+  }
+  .yr-box {
+    padding: 15px;
+  }
+  .yr-switch button {
+    padding: 9px 3px;
+    font-size: 12px;
+  }
+  .yr-pair > div {
+    padding: 7px;
+    font-size: 11px;
+  }
+  .yr-pair select {
+    padding: 8px 5px;
+  }
+  #calendar {
+    grid-template-columns: repeat(6, 1fr);
+  }
+}
+@media (max-width: 375px) {
+  #app #map-hud .map-hud__sub {
+    display: none;
+  }
+  #app #map-hud .map-hud__title {
+    font-size: 8px;
+  }
+}
+@media (max-width: 760px) {
+  #app[data-skin] .map-controls {
+    flex-direction: row;
+    align-items: center;
+    bottom: 32px;
+    right: 10px;
+    gap: 4px;
+  }
+  #app[data-skin] #map-legend {
+    bottom: 32px;
+    left: 10px;
+    z-index: 18;
+  }
+  #app[data-skin] #map-legend summary {
+    padding: 10px;
+    gap: 6px;
+  }
+  #app[data-skin] .map-shell:has(.layerbar:not([hidden])) :is(.map-controls, #map-legend) {
+    bottom: 84px;
+  }
+  #app[data-skin] .map-shell:has(.layerbar:not([hidden])) #ruler {
+    bottom: 133px;
+  }
+  #app[data-skin] .map-shell:not(.clean *) {
+    min-height: 410px;
+  }
+  #app[data-skin] .map-zoom-readout {
+    margin: 0;
+  }
+  #app[data-skin] .map-zoom-readout__detail {
+    display: none;
+  }
+  #app[data-skin] .map-attribution {
+    font-size: 9px;
+    max-width: calc(100% - 16px);
+    left: 8px;
+    right: 8px;
+  }
+  #app[data-skin] #map-hud.is-live .map-hud__sub {
+    font-size: 0;
+  }
+  #app[data-skin] #map-hud.is-live .map-hud__sub:after {
+    content: 'Київський час';
+    font-size: 9px;
+  }
+}
+@media (max-width: 359px) {
+  #app[data-skin] .map-zoom-readout {
+    display: none;
+  }
+  #app[data-skin] #map-legend summary {
+    padding: 10px 7px;
+  }
+}
+.yr-pin {
+  position: absolute;
+  z-index: 7;
+  transform: translate(-50%, calc(-100% - 7px));
+  background: #fafafa;
+  color: #121419;
+  padding: 5px 10px;
+  font: 800 12px var(--font-ui);
+  border-radius: 14px;
+  pointer-events: none;
+  box-shadow: 0 4px 15px #0008;
+  white-space: nowrap;
+}
+.yr-pin::after {
+  content: '';
+  position: absolute;
+  bottom: -4px;
+  left: calc(50% - 4px);
+  width: 8px;
+  height: 8px;
+  background: white;
+  transform: rotate(45deg);
+}
+#app[data-skin] .map-shell.is-moving .yr-pin {
+  display: none;
+}

@@ -1,3 +1,5 @@
+import water from '../data/water.json';
+import borders from '../data/borders.json';
 import { geoMercator, geoPath } from 'd3-geo';
 import { select } from 'd3-selection';
 import { zoom, zoomIdentity } from 'd3-zoom';
@@ -137,6 +139,8 @@ export class MapView {
 
     this.geoLayer = this.svg.append('g').attr('class', 'map-geo');
     this._zonesLayer = this.geoLayer.append('g').attr('class', 'zones-layer');
+    this._water = this.geoLayer.append('path').attr('class','yr-water');
+    this._borders = this.geoLayer.append('path').attr('class','yr-lines');
     this._trajectoriesLayer = this.geoLayer.append('g').attr('class', 'trajectories-layer');
     // Прогнозовані траєкторії (пунктир) — окремий шар поверх історії руху.
     this._forecastLayer = this.geoLayer.append('g').attr('class', 'forecast-layer');
@@ -483,6 +487,8 @@ export class MapView {
 
     // Оновлюємо контури зон і кеш меж для фокусування
     this._zoneSelection.attr('d', this._geoPath);
+    this._water.attr('d',this._geoPath(water));
+    this._borders.attr('d',this._geoPath(borders));
     this._zoneBounds.clear();
     for (const feature of this.zones) {
       const bounds = this._geoPath.bounds(feature);
@@ -781,7 +787,7 @@ export class MapView {
     const tx = t.x;
     const ty = t.y;
     this._geoNode.setAttribute('transform', `translate(${tx},${ty}) scale(${k})`);
-    const tier = k >= 1.9 ? '3' : k >= 1.25 ? '2' : '1';
+    const tier = k * this.width >= 1240 || k >= 1.9 ? '3' : k * this.width >= 760 || k >= 1.25 ? '2' : '1';
     if (this._zoomTier !== tier) {
       this._zoomTier = tier;
       this.svg.node().setAttribute('data-zoom-tier', tier);
@@ -1438,6 +1444,11 @@ export class MapView {
     this._transitionTo({ x, y, k }, duration);
   }
 
+  focusPlace(lon,lat,k=8,duration=520) {
+    const [x,y]=this.projection([lon,lat]);
+    this._transitionTo({x:this.width/2-k*x,y:this.height/2-k*y,k},duration);
+  }
+
   /** Наближає карту до цілі. */
   focusTrack(track) {
     if (!track || !this.projection) return;
@@ -1497,3 +1508,4 @@ export class MapView {
     this.svg.remove();
   }
 }
+

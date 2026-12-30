@@ -1,3 +1,5 @@
+import { setupGlass } from './glass.js';
+import { createJournal } from '../core/journal.js';
 import { freshness } from '../core/freshness.js';
 import { createAlertNormalizer, createEmptyAlertsSnapshot, normalizeName } from '../core/alerts.js';
 import { AlertsService } from '../core/alerts-service.js';
@@ -76,7 +78,8 @@ const apiUrl = (path) => `${API_BASE}${path}`;
 // База статичних файлів застосунку (Vite base): '/' для Render і '/yune-radar/' для GitHub Pages.
 const APP_BASE = String((import.meta.env && import.meta.env.BASE_URL) || '/').replace(/\/?$/, '/');
 
-const APP_VERSION = '1.2.0';
+let journal;
+const APP_VERSION = '2.0.0';
 const UI_STORAGE_KEY = 'yune-radar:ui:v1';
 const FILTERS_STORAGE_KEY = 'yune-radar:filters:v1';
 const UI_THEMES = ['aurora', 'cyber', 'ember'];
@@ -552,10 +555,10 @@ function renderStats() {
     ? `${t.stats.groups} ${pluralUk(t.stats.groups, 'група', 'групи', 'груп')} · ${t.stats.totalUnits} од.`
     : 'групи · од.';
 
-  $('tab-count-alerts').textContent = hasAlerts ? String(a.stats.totalEntries) : '0';
+  $('tab-count-alerts').textContent = hasAlerts ? String(a.stats.totalEntries) : '—';
   $('tab-count-alerts').title = hasAlerts ? `${a.stats.entriesRed} червоних · ${a.stats.entriesYellow} жовтих` : '';
   // Лічильник вкладки «Цілі» = кількість рядків (груп) у списку; велика цифра статистики = загальна кількість одиниць.
-  $('tab-count-targets').textContent = hasTracks ? String(t.stats.groups) : '0';
+  $('tab-count-targets').textContent = hasTracks ? String(t.stats.groups) : '—';
   $('tab-count-targets').title = hasTracks ? `${t.stats.groups} груп · ${t.stats.totalUnits} цілей` : '';
 }
 
@@ -886,6 +889,10 @@ function analyticsBarRow({ label, night, day, nightPct, dayPct, color = 'var(--a
 function renderAnalytics() {
   const body = $('analytics-body');
   if (!body) return;
+  if (!state.alerts.hasData || !state.tracks?.hasData) {
+    body.textContent = 'Для повного зведення потрібні дані тривог і цілей. Історію тривог можна переглянути в архіві на карті.';
+    return;
+  }
   const now = Date.now();
   const analytics = computeAnalytics({
     alerts: state.alerts,
@@ -1533,6 +1540,7 @@ function handleNewRed(newRed, { allClear }) {
 
 function onAlertsUpdate(snapshot) {
   state.alerts = snapshot;
+  journal?.record(snapshot);
   rebuildZoneEntryIndex();
   if (state.mapReady) state.map.setAlerts(snapshot.zones);
 
@@ -1591,6 +1599,9 @@ function onTracksUpdate(snapshot) {
 }
 
 function onBallisticUpdate(snapshot) {
+  if (snapshot.active && !state.ballistic?.active) {
+    document.querySelectorAll('.yr-box[open]').forEach(dialog => dialog.close());
+  }
   state.ballistic = snapshot;
   renderBallistic();
   refreshStatusUi();
@@ -1722,7 +1733,7 @@ function applyUiPrefs() {
   }
   if (state.mapReady && state.map) {
     state.map.setForecastMinutes(uiPrefs.forecastMinutes);
-    state.map.setMotion(uiPrefs.motion);
+    state.map.setMotion(uiPrefs.motion && app.dataset.eco !== 'true');
     state.map.setVisibleTypes(state.typeFilters);
   }
   applySnowLayer();
@@ -2069,7 +2080,7 @@ function bindUi() {
 
   // Гарячі клавіші
   window.addEventListener('keydown', (event) => {
-    if ($('settings-dialog')?.open || $('data-dialog').open) return;
+    if (document.querySelector('dialog[open]')) return;
     const target = event.target;
     const typing = target instanceof HTMLElement && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
     if (event.key === 'Escape') {
@@ -2114,6 +2125,15 @@ function bindUi() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && state.mapReady) {
+      state.alertsService?.refreshNow();
+      state.tracksService?.refreshNow();
+      state.ballisticService?.refreshNow();
+    }
+  });
+  // Safari can restore a page from the back/forward cache without a new load.
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && state.mapReady) {
+      refreshStatusUi();
       state.alertsService?.refreshNow();
       state.tracksService?.refreshNow();
       state.ballisticService?.refreshNow();
@@ -2292,6 +2312,8 @@ export async function startApp() {
   state.ballistic = ballisticService.snapshot;
 
   bindUi();
+  journal = createJournal(zones);
+  setupGlass(state, journal, clearZoneSelection);
   renderAlerts();
   renderTargetChips();
   renderLayerbar();
@@ -2304,7 +2326,10 @@ export async function startApp() {
   ballisticService.start();
 
   // Другорядний довідник не повинен затримувати карту чи перше опитування.
-  loadSettlements().then((data) => map.setSettlements(data));
+  loadSettlements().then((data) => {
+    map.setSettlements(data);
+    $('map-shell').dispatchEvent(new Event('yr-places'));
+  });
 
   // Новорічне привітання — один раз на добу в святковий сезон.
   if (isNewYearSeason() && shouldGreetNewYear()) {
@@ -2332,3 +2357,4 @@ export async function startApp() {
     setWatchPrefs,
   };
 }
+
