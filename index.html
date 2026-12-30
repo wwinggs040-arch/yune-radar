@@ -222,9 +222,9 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
   #app .hero__sub { font-size:11px }
 }
     </style>
-    <script type="module" crossorigin src="/yune-radar/assets/index-059JiWiu.js"></script>
+    <script type="module" crossorigin src="/yune-radar/assets/index-ClDjb-pC.js"></script>
     <link rel="modulepreload" crossorigin href="/yune-radar/assets/d3-D07UqBW9.js">
-    <link rel="stylesheet" crossorigin href="/yune-radar/assets/style-V4x8iYMh.css">
+    <link rel="stylesheet" crossorigin href="/yune-radar/assets/style-QuhQXiM-.css">
       <script>window.__YUNE_EMBED__ = { apiBase: "https://yune-radar.onrender.com" };</script>
   </head>
   <body>
@@ -244,10 +244,10 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
         <div class="topbar__spacer"></div>
 
         <div class="topbar__right">
-          <div class="status-pill" id="conn-status" role="status" aria-live="polite" data-state="connecting">
+          <button class="status-pill" type="button" id="conn-status" aria-controls="data-dialog" aria-haspopup="dialog" aria-live="polite" data-state="connecting">
             <span class="status-pill__dot"></span>
             <span class="status-pill__text" id="conn-status-text">З’єднання…</span>
-          </div>
+          </button>
 
           <div class="clock" aria-label="Поточний час за Києвом">
             <span class="clock__time" id="clock-time">--:--:--</span>
@@ -452,6 +452,30 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
       </main>
 
       <!-- ─────────────── Налаштування ─────────────── -->
+      <dialog id="data-dialog" aria-labelledby="data-title">
+        <header>
+          <div><small>YUNE RADAR</small><h2 id="data-title">Стан даних</h2></div>
+          <button class="icon-btn" type="button" data-icon="x" aria-label="Закрити" id="data-close"></button>
+        </header>
+        <p>Останнє отримання даних за київським часом</p>
+        <div class="feed-list" id="feed-list"></div>
+        <button type="button" id="data-refresh">Оновити всі джерела</button>
+        <p>Затримка даних не означає відбій. Стежте за офіційними сповіщеннями.</p>
+        <h3>Моє укриття</h3>
+        <p>Заздалегідь завантажте мапу укриттів у Дії в розділі «Незламність».</p>
+        <label for="shelter-note">Моя нотатка · лише в цьому браузері</label>
+        <textarea id="shelter-note" rows="2" maxlength="350" placeholder="Наприклад, де вхід або запасний маршрут"></textarea>
+        <div class="note-row">
+          <button type="button" id="note-save">Зберегти</button>
+          <button type="button" id="note-remove">Стерти</button>
+          <span id="note-status" role="status"></span>
+        </div>
+        <footer>
+          <a href="https://bezpeka.dsns.gov.ua/materials/pravyla-povedinky-pid-chas-povitryanoyi-tryvohy" target="_blank" rel="noopener noreferrer">Пам’ятка ДСНС ↗</a>
+          <a href="https://www.ukrainealarm.com/" target="_blank" rel="noopener noreferrer">Повітряна тривога ↗</a>
+        </footer>
+      </dialog>
+
       <dialog class="settings" id="settings-dialog" aria-labelledby="settings-title">
         <div class="settings__card">
           <header class="settings__head">
