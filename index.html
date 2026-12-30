@@ -222,9 +222,9 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
   #app .hero__sub { font-size:11px }
 }
     </style>
-    <script type="module" crossorigin src="/yune-radar/assets/index-Khamv00o.js"></script>
-    <link rel="modulepreload" crossorigin href="/yune-radar/assets/d3-D07UqBW9.js">
-    <link rel="stylesheet" crossorigin href="/yune-radar/assets/style-CdKvRn7R.css">
+    <script type="module" crossorigin src="/yune-radar/assets/index-C_yy07AZ.js"></script>
+    <link rel="modulepreload" crossorigin href="/yune-radar/assets/d3-DXIt4m6X.js">
+    <link rel="stylesheet" crossorigin href="/yune-radar/assets/style-eJA0Lk6I.css">
       <script>window.__YUNE_EMBED__ = { apiBase: "https://yune-radar.onrender.com" };</script>
   </head>
   <body>
@@ -237,7 +237,7 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
           </span>
           <span class="brand__text">
             <span class="brand__name">YUNE RADAR</span>
-            <span class="brand__tag">повітряний щит України</span>
+            <span class="brand__tag">2.0 · LIQUID GLASS</span>
           </span>
         </a>
 
@@ -324,12 +324,12 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
             <button class="tab is-active" id="tab-alerts" type="button" role="tab" aria-selected="true" aria-controls="panel-alerts" data-tab="alerts">
               <span class="tab__icon" data-icon="bell"></span>
               <span>Тривоги</span>
-              <span class="tab__count" id="tab-count-alerts">0</span>
+              <span class="tab__count" id="tab-count-alerts">—</span>
             </button>
             <button class="tab" id="tab-targets" type="button" role="tab" aria-selected="false" aria-controls="panel-targets" data-tab="targets">
               <span class="tab__icon" data-icon="radar"></span>
               <span>Цілі</span>
-              <span class="tab__count" id="tab-count-targets">0</span>
+              <span class="tab__count" id="tab-count-targets">—</span>
             </button>
             <button class="tab" id="tab-analytics" type="button" role="tab" aria-selected="false" aria-controls="panel-analytics" data-tab="analytics">
               <span class="tab__icon" data-icon="chart"></span>
@@ -384,6 +384,19 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
           </div>
 
           <!-- HUD: час оновлення -->
+          <nav class="yr-tools glass" aria-label="Інструменти карти">
+            <button id="collapse" aria-label="Згорнути панель" title="Згорнути панель"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M9 4v16"/></svg></button>
+            <button id="findPlace" title="Пошук і обрані області" aria-label="Пошук і обрані області"><span data-icon="search"></span><span>Пошук</span></button>
+            <button id="openArchive" title="Історія тривог" aria-label="Історія тривог"><svg viewBox="0 0 24 24"><path d="M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v5l4 2"/></svg><span>Архів</span></button>
+          </nav>
+          <button id="focusMap" class="glass" title="Чиста карта" aria-label="Чиста карта"><svg viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3.5"/></svg></button>
+          <div id="ruler"></div>
+          <dialog class="yr-box" id="archive" aria-labelledby="archiveTitle"></dialog>
+          <dialog class="yr-box" id="finder" aria-labelledby="finderTitle">
+            <header><div><small>YUNE  /  НАВІГАЦІЯ</small><h2 id="finderTitle">Знайти на карті</h2></div><button data-close aria-label="Закрити пошук">×</button></header>
+            <input id="placeQuery" placeholder="Місто, село або область" type="search" aria-label="Назва населеного пункту або області" autofocus />
+            <div id="placeResults"></div>
+          </dialog>
           <button type="button" class="map-hud glass" id="map-hud" aria-haspopup="dialog" aria-controls="data-dialog" title="Стан джерел та моє укриття">
             <span class="map-hud__dot" id="hud-dot"></span>
             <span class="map-hud__text">
@@ -441,7 +454,7 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
           </div>
 
           <div class="map-attribution">
-            Дані: <a href="https://radarua.com" target="_blank" rel="noopener noreferrer">RadarUA</a> · UkraineAlarm · Мапа: власна геометрія · Населені пункти: ua-settlements (MIT)
+            Дані: <a href="https://radarua.com" target="_blank" rel="noopener noreferrer">RadarUA</a> · UkraineAlarm · ua-settlements (MIT) · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Вода © OpenStreetMap</a>
           </div>
 
           <!-- Підказка -->
@@ -492,6 +505,18 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
             <section class="settings__section" aria-labelledby="settings-appearance">
               <h3 class="settings__section-title" id="settings-appearance"><span data-icon="palette"></span>Вигляд</h3>
 
+              <div class="yr-options">
+                <label>Тема<select id="skin"><option>Glass</option><option>OLED</option><option>Sakura</option><option>Winter</option><option>Midnight</option></select></label>
+                <label>Банер<select id="art"><option value="classic">Юне</option><option value="portrait">Портрет</option><option value="minimal">Мінімалізм</option></select></label>
+                <label>Прозорість<input id="clarity" type="range" min="0" max="75"></label>
+                <label>Розмиття<input id="frost" type="range" min="0" max="30"></label>
+                <label>Ефекти<select id="power"><option value="auto">Авто</option><option value="full">Повні</option><option value="eco">Економія</option></select></label>
+                <label>Водойми<input type="checkbox" id="water"></label>
+                <label>Запам’ятати вигляд карти<input type="checkbox" id="rememberView"></label>
+              </div>
+              <p class="settings__hint">Контури водойм схематичні, за архівними даними geo-maps / OpenStreetMap (ODbL). Можуть бути застарілими.</p>
+              <button class="btn" id="installYune" type="button">Додати на головний екран</button>
+              <p class="settings__hint" id="installHelp" hidden>На iPhone відкрийте меню «Поділитися» у Safari та виберіть «На початковий екран». На Android виберіть «Установити застосунок» або «Додати на головний екран» у меню браузера.</p>
               <div class="settings__field">
                 <div class="settings__label">Контраст акцентів</div>
                 <div class="theme-picker" id="theme-picker" role="radiogroup" aria-label="Контраст акцентів">
@@ -646,7 +671,7 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
                   <div class="dev-card__name">wwingg4</div>
                   <div class="dev-card__note">Ідея, дизайн та код YUNE RADAR</div>
                 </div>
-                <span class="dev-card__badge">v1.2.0</span>
+                <span class="dev-card__badge">v2.0.0</span>
               </div>
               <dl class="about-list">
                 <div><dt>Дані</dt><dd>RadarUA · UkraineAlarm</dd></div>
@@ -680,3 +705,4 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
     </noscript>
   </body>
 </html>
+
