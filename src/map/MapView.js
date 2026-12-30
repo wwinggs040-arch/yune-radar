@@ -815,7 +815,9 @@ export class MapView {
 
     for (const entry of this._targets.values()) {
       this._positionTarget(entry);
+      if (this._forecastZoom !== k) this._positionForecastMarker(entry);
     }
+    this._forecastZoom = k;
 
     // Під час руху камери підписи населених пунктів перебудовуємо не частіше ніж раз на ~200 мс.
     if (this._moving && this._settlementGrid.size && (this._settlementActive || k >= SETTLEMENT_MIN_ZOOM)) {
@@ -1109,7 +1111,9 @@ export class MapView {
     forecastLabel.setAttribute('class', 'forecast__label');
     forecastLabel.setAttribute('text-anchor', 'middle');
     forecastLabel.setAttribute('dy', '-9');
-    forecastEl.append(forecastPath, forecastDot, forecastLabel);
+    const forecastMarker = document.createElementNS(SVG_NS, 'g');
+    forecastMarker.append(forecastDot, forecastLabel);
+    forecastEl.append(forecastPath, forecastMarker);
     this._forecastLayer.node().appendChild(forecastEl);
 
     const entry = {
@@ -1128,7 +1132,7 @@ export class MapView {
       trajectoryEl,
       forecastEl,
       forecastPath,
-      forecastDot,
+      forecastMarker,
       forecastLabel,
       forecastSignature: '',
       displayLat: track.lat,
@@ -1259,12 +1263,18 @@ export class MapView {
     trajectoryEl.setAttribute('class', `trajectory trajectory--${track.type}${track.lowConfidence ? ' is-low-confidence' : ''}`);
   }
 
+  _positionForecastMarker(entry) {
+    if (!entry.forecastSignature) return;
+    // Компенсуємо масштаб карти лише для точки та підпису в кінці пунктиру.
+    entry.forecastMarker.setAttribute('transform', `translate(${entry.forecastEnd}) scale(${1 / this.transform.k})`);
+  }
+
   /**
    * Прогноз руху для цілі (пунктир). Будується лише за курсом і швидкістю джерела;
    * якщо даних немає або прогноз вимкнено (0) — лінія не малюється.
    */
   _updateForecast(entry) {
-    const { track, forecastEl, forecastPath, forecastDot, forecastLabel } = entry;
+    const { track, forecastEl, forecastPath, forecastLabel } = entry;
     const meta = targetTypeMeta(track.type);
     const minutes = normalizeForecastMinutes(this.forecastMinutes, DEFAULT_FORECAST_MINUTES);
     const hiddenByType = Boolean(this.visibleTypes && !this.visibleTypes.has(track.type));
@@ -1303,11 +1313,8 @@ export class MapView {
       return;
     }
     forecastPath.setAttribute('d', `M${projected.join('L')}`);
-    const last = projected[projected.length - 1].split(',');
-    forecastDot.setAttribute('cx', last[0]);
-    forecastDot.setAttribute('cy', last[1]);
-    forecastLabel.setAttribute('x', last[0]);
-    forecastLabel.setAttribute('y', last[1]);
+    entry.forecastEnd = projected[projected.length - 1];
+    this._positionForecastMarker(entry);
     forecastLabel.textContent = `Прогноз +${minutes} хв`;
   }
 
