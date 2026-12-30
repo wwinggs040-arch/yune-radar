@@ -1,6 +1,7 @@
 /** Інлайнові SVG-іконки інтерфейсу (стиль Lucide) та деталізовані моделі повітряних цілей. */
 
 const STROKE_ICONS = {
+  search: '<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>',
   layers:
     '<path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -90,27 +91,27 @@ const DIRECTIONAL_GLYPHS = {
   // Shahed / Герань: дельта-крило з темним обтічником, ребрами та полум’ям двигуна.
   shahed:
     '<path class="target-glyph__flame" d="M0 11.6 C2.2 14.8 1.5 18.8 0 22.4 C-1.5 18.8 -2.2 14.8 0 11.6 Z"/>' +
-    '<path d="M0 -17.2 C1.5 -13 2.7 -8.8 3.3 -4.6 L9.2 4.2 L15 9.8 L13.8 13.4 L5.2 9.8 L3.4 13.8 L1.2 12.4 L2.2 8.2 L0 7.3 L-2.2 8.2 L-1.2 12.4 L-3.4 13.8 L-5.2 9.8 L-13.8 13.4 L-15 9.8 L-9.2 4.2 L-3.3 -4.6 C-2.7 -8.8 -1.5 -13 0 -17.2 Z"/>' +
+    '<path d="M0 -17.2 C1.5 -13 2.3 -10 2.6 -7 L14 6 L16 6 V13 L13 12 L3 9 L2 13 H-2 L-3 9 L-13 12 L-16 13 V6 H-14 L-2.6 -7 C-2.3 -10 -1.5 -13 0 -17.2 Z"/>' +
     '<path class="target-glyph__hole" d="M0 -12.4 C0.7 -9.6 1.1 -6.8 1.3 -4 L0.8 -1.2 L0 0 L-0.8 -1.2 L-1.3 -4 C-1.1 -6.8 -0.7 -9.6 0 -12.4 Z"/>' +
     '<circle class="target-glyph__hole" cx="0" cy="-8.4" r="1.15"/>' +
     '<path class="target-glyph__accent" d="M-1.1 11.2 L0 9.2 L1.1 11.2 L0 14.8 Z"/>',
   // Lancet / баражуючий боєприпас: Х-подібні крила, передні канарди та V-хвіст.
   lancet:
     '<path class="target-glyph__flame" d="M0 12.6 C1.6 15.4 1.2 18.6 0 21.2 C-1.2 18.6 -1.6 15.4 0 12.6 Z"/>' +
-    '<path d="M0 -17.4 C1.4 -14.8 2.2 -11.6 2.4 -8 L2.4 -4.2 L8.6 -2.2 L8.6 0.2 L2.4 0.4 L2.4 4.6 L11.4 10.2 L11.4 12.8 L2.2 8.8 L1.8 12.6 L3.6 15.6 L3.6 17.8 L0 16.2 L-3.6 17.8 L-3.6 15.6 L-1.8 12.6 L-2.2 8.8 L-11.4 12.8 L-11.4 10.2 L-2.4 4.6 L-2.4 0.4 L-8.6 0.2 L-8.6 -2.2 L-2.4 -4.2 L-2.4 -8 C-2.2 -11.6 -1.4 -14.8 0 -17.4 Z"/>' +
+    '<path d="M0 -17 Q2.5 -16 2.5 -10 L12 -7 V-3 L2.5 -5 V5 L10 9 V12 L2 10 L1.5 14 H-1.5 L-2 10 L-10 12 V9 L-2.5 5 V-5 L-12 -3 V-7 L-2.5 -10 Q-2.5 -16 0 -17 Z"/>' +
     '<circle class="target-glyph__hole" cx="0" cy="-10.6" r="1.2"/>' +
     '<path class="target-glyph__accent" d="M-1.1 11.4 L0 9.6 L1.1 11.4 L0 14.2 Z"/>',
   // Балістика (Іскандер / Кинджал): довгий корпус, носовий конус, ґратчасті стабілізатори.
   ballist:
     '<path class="target-glyph__flame" d="M0 11.8 C2.6 15 1.9 19.2 0 22.8 C-1.9 19.2 -2.6 15 0 11.8 Z"/>' +
-    '<path d="M0 -17.8 C2.2 -14.6 3.5 -10.4 3.8 -6.2 L3.8 -3.6 L6.8 -1.4 L6.8 1 L3.7 0.2 L3.7 5.2 L8.8 9.2 L8.8 11.6 L3.5 9.2 L3.3 12.6 L1.7 13.8 L1.3 10.4 L-1.3 10.4 L-1.7 13.8 L-3.3 12.6 L-3.5 9.2 L-8.8 11.6 L-8.8 9.2 L-3.7 5.2 L-3.7 0.2 L-6.8 1 L-6.8 -1.4 L-3.8 -3.6 L-3.8 -6.2 C-3.5 -10.4 -2.2 -14.6 0 -17.8 Z"/>' +
+    '<path d="M0 -18 Q4 -12 4 -6 V5 L9 10 V14 L4 12 L3 14 H-3 L-4 12 L-9 14 V10 L-4 5 V-6 Q-4 -12 0 -18 Z"/>' +
     '<circle class="target-glyph__hole" cx="0" cy="-6.2" r="1.35"/>' +
     '<path class="target-glyph__hole" d="M0 -11 L1 -7.6 L0 -5.8 L-1 -7.6 Z"/>' +
     '<path class="target-glyph__accent" d="M-1.2 12.6 L0 10.4 L1.2 12.6 L0 15.8 Z"/>',
   // Крилата ракета (Калібр / Х-101): крила в середній частині, повітрозабірник і сопло.
   raketa:
     '<path class="target-glyph__flame" d="M0 11.6 C2.2 14.4 1.6 18 0 21.4 C-1.6 18 -2.2 14.4 0 11.6 Z"/>' +
-    '<path d="M0 -17.4 C2.6 -13.4 3.5 -8.2 3.5 -3.2 L3.5 2.2 L6.2 2.2 L6.2 4.6 L3.5 5.2 L3.5 8.2 L13.8 12.6 L13.8 15.4 L3.5 12.4 L2.6 15.4 L0 13.6 L-2.6 15.4 L-3.5 12.4 L-13.8 15.4 L-13.8 12.6 L-3.5 8.2 L-3.5 5.2 L-6.2 4.6 L-6.2 2.2 L-3.5 2.2 L-3.5 -3.2 C-3.5 -8.2 -2.6 -13.4 0 -17.4 Z"/>' +
+    '<path d="M0 -17.5 Q3 -15 3 -8 V-3 L15 2 V5 L3 2 V9 L7 12 V15 L2 13 H-2 L-7 15 V12 L-3 9 V2 L-15 5 V2 L-3 -3 V-8 Q-3 -15 0 -17.5 Z"/>' +
     '<circle class="target-glyph__hole" cx="0" cy="-9.6" r="1.25"/>' +
     '<path class="target-glyph__hole" d="M0 -5.8 L1.1 -2.6 L0 -0.8 L-1.1 -2.6 Z"/>' +
     '<path class="target-glyph__accent" d="M-1.3 3.2 L1.3 3.2 L0 7.4 Z"/>',
@@ -151,7 +152,7 @@ const NEUTRAL_GLYPHS = {
   // Нейтральні (без відомого курсу) моделі зберігають тип цілі: відомий Shahed
   // ніколи не має виглядати як «невідома ціль» (чотирипроменева зірка).
   shahed:
-    '<path d="M0 -13 L3.7 -4.2 L15.3 8.8 L13.8 12.6 L4.4 8.6 L2.1 13.8 L0 12.1 L-2.1 13.8 L-4.4 8.6 L-13.8 12.6 L-15.3 8.8 L-3.7 -4.2 Z"/>' +
+    '<path d="M0 -13 L3.7 -4.2 L15.3 8.8 V13 L3 9 L2 13 H-2 L-3 9 L-15.3 13 V8.8 L-3.7 -4.2 Z"/>' +
     '<circle class="target-glyph__hole" cx="0" cy="-2.6" r="1.6"/>' +
     '<path class="target-glyph__hole" d="M0 1.8 L1.5 6.2 L0 8.8 L-1.5 6.2 Z"/>',
   lancet:
@@ -182,12 +183,22 @@ const NEUTRAL_GLYPHS = {
     '<path class="target-glyph__accent" d="M0 -5.6 L1.4 -1.4 L5.6 0 L1.4 1.4 L0 5.6 L-1.4 1.4 L-5.6 0 L-1.4 -1.4 Z"/>',
 };
 
+// Контрастні грані читаються без фільтрів навіть на маленьких значках.
+const FACETS = {
+  shahed: 'M3 -2 L13 9 L4 6 Z M-3 -2 L-13 9 L-4 6 Z',
+  lancet: 'M-2 -3 H2 V5 H-2 Z',
+  ballist: 'M-3.6 -3 H3.6 V-1 H-3.6 Z M1 0 H3.4 V10 L1 8 Z',
+  raketa: 'M3 -1 L13 3 L3 1 Z M-3 -1 L-13 3 L-3 1 Z',
+  kab: 'M1 -4 Q5 -6 4 2 L1 4 Z',
+  rozved: 'M-14 -1 L-3 -1 V1 Z M14 -1 L3 -1 V1 Z',
+};
+
 /** Розмітка моделі цілі: directional=true, якщо відомий курс. */
 export function targetGlyphMarkup(type, directional) {
   const key = Object.prototype.hasOwnProperty.call(DIRECTIONAL_GLYPHS, type) ? type : 'unknown';
-  if (key === 'fpv') return DIRECTIONAL_GLYPHS.fpv;
-  if (!directional) return NEUTRAL_GLYPHS[key] || NEUTRAL_GLYPHS.unknown;
-  return DIRECTIONAL_GLYPHS[key];
+  const glyph = directional ? DIRECTIONAL_GLYPHS[key] : NEUTRAL_GLYPHS[key];
+  const facet = directional || key === 'shahed' ? FACETS[key] : null;
+  return facet ? glyph + `<path class="target-glyph__facet" d="${facet}"/>` : glyph;
 }
 
 /** Маленька статична модель цілі для списків (не повертається). */

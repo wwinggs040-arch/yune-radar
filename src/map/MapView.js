@@ -73,7 +73,8 @@ export class MapView {
     this._hoveredSettlement = null;
     this._zoneBounds = new Map();
     this._zoneSelection = null;
-    this._rafIds = new Map();
+    this._animating = new Set();
+    this._targetFrame = null;
     this._gestureRaf = null;
     this._moving = false;
     this._buttonZoom = null;
@@ -939,6 +940,7 @@ export class MapView {
         continue;
       }
 
+      const radiusChanged = entry.track.uncertaintyKm !== track.uncertaintyKm || entry.track.displayClass !== track.displayClass;
       const latChanged = entry.targetLat !== track.lat || entry.targetLon !== track.lon;
       entry.track = track;
 
@@ -949,21 +951,17 @@ export class MapView {
         entry.fromLon = current.lon;
         entry.targetLat = track.lat;
         entry.targetLon = track.lon;
-        entry.animStart = now;
-        entry.animDuration = reduced ? 1 : ANIM_MS;
+        entry.animDuration = ANIM_MS;
         entry.pxPerKm = this._kmToPixels(track.lat, track.lon);
-        const base = this.projection?.[0] ? this.projection([track.lon, track.lat]) : null;
+        const base = this.projection?.([track.lon, track.lat]);
         if (base) {
           entry.baseX = base[0];
           entry.baseY = base[1];
         }
-        if (!reduced) this._startAnimation(entry);
-        else {
-          entry.displayLat = track.lat;
-          entry.displayLon = track.lon;
-          entry.animStart = null;
-          this._positionTarget(entry);
-        }
+        if (reduced) this._snapTarget(entry);
+        else this._startAnimation(entry, now);
+      } else if (radiusChanged) {
+        this._positionTarget(entry);
       }
       this._updateTargetVisual(entry);
       this._updateTrajectory(entry);
@@ -995,44 +993,43 @@ export class MapView {
     };
   }
 
-  _startAnimation(entry) {
-    this._cancelAnimation(entry);
-    entry.animStart = performance.now();
-    const step = () => {
-      if (this._destroyed || this._targets.get(entry.track.id) !== entry) return;
-      if (entry.animStart == null) {
-        // Анімацію скасовано новими даними або видаленням цілі.
-        entry.rafId = null;
-        this._rafIds.delete(entry.track.id);
-        return;
+  // Усі активні маркери використовують один кадр і спільний час.
+  _startAnimation(entry, now) {
+    entry.animStart = now;
+    this._animating.add(entry);
+    if (this._targetFrame == null) this._targetFrame = requestAnimationFrame(this._stepTargets);
+  }
+
+  _stepTargets = (now) => {
+    this._targetFrame = null;
+    if (this._destroyed) return;
+    for (const entry of this._animating) {
+      if (now - entry.animStart >= entry.animDuration) {
+        this._snapTarget(entry);
+        continue;
       }
-      const now = performance.now();
-      const progress = clamp((now - entry.animStart) / entry.animDuration, 0, 1);
-      const t = easeOutCubic(progress);
-      entry.displayLat = entry.fromLat + (entry.targetLat - entry.fromLat) * t;
-      entry.displayLon = entry.fromLon + (entry.targetLon - entry.fromLon) * t;
+      const position = this._currentPosition(entry, now);
+      entry.displayLat = position.lat;
+      entry.displayLon = position.lon;
       this._positionTarget(entry);
-      if (progress < 1) {
-        entry.rafId = requestAnimationFrame(step);
-        this._rafIds.set(entry.track.id, entry.rafId);
-      } else {
-        // Фіксуємо точну позицію джерела (без похибки інтерполяції).
-        entry.displayLat = entry.targetLat;
-        entry.displayLon = entry.targetLon;
-        entry.animStart = null;
-        entry.rafId = null;
-        this._rafIds.delete(entry.track.id);
-        this._positionTarget(entry);
-      }
-    };
-    entry.rafId = requestAnimationFrame(step);
-    this._rafIds.set(entry.track.id, entry.rafId);
+    }
+    if (this._animating.size) this._targetFrame = requestAnimationFrame(this._stepTargets);
+  };
+
+  _snapTarget(entry) {
+    this._cancelAnimation(entry);
+    entry.displayLat = entry.targetLat;
+    entry.displayLon = entry.targetLon;
+    this._positionTarget(entry);
   }
 
   _cancelAnimation(entry) {
-    if (entry.rafId != null) cancelAnimationFrame(entry.rafId);
-    entry.rafId = null;
+    this._animating.delete(entry);
     entry.animStart = null;
+    if (!this._animating.size && this._targetFrame != null) {
+      cancelAnimationFrame(this._targetFrame);
+      this._targetFrame = null;
+    }
   }
 
   _createTarget(track) {
@@ -1080,7 +1077,7 @@ export class MapView {
     const badge = document.createElementNS(SVG_NS, 'g');
     badge.setAttribute('class', 'target__badge');
     const badgeCircle = document.createElementNS(SVG_NS, 'circle');
-    badgeCircle.setAttribute('r', '8');
+    badgeCircle.setAttribute('r', '9');
     badge.appendChild(badgeCircle);
     const badgeText = document.createElementNS(SVG_NS, 'text');
     badgeText.setAttribute('text-anchor', 'middle');
@@ -1143,7 +1140,6 @@ export class MapView {
       fromLon: track.lon,
       animStart: null,
       animDuration: ANIM_MS,
-      rafId: null,
       pxPerKm: 0.25,
       glyphSignature: '',
       trajectorySignature: '',
@@ -1183,11 +1179,17 @@ export class MapView {
   _updateTargetVisual(entry) {
     const { track, el, glyph, badge, badgeText, body } = entry;
     const meta = targetTypeMeta(track.type);
+    // Не переписуємо SVG під час опитування без візуальних змін.
+    const hiddenByType = Boolean(this.visibleTypes && !this.visibleTypes.has(track.type));
+    const visual = [track.type, track.directional, track.heading, track.count, track.lowConfidence,
+      track.displayClass, track.trackState, hiddenByType, track.place];
+    if (entry.visual && visual.every((value, index) => value === entry.visual[index])) return;
+    entry.visual = visual;
     el.style.setProperty('--target-color', meta.color);
     el.style.setProperty('--target-glow', meta.glow);
 
     const directional = track.directional && track.type !== 'fpv';
-    const signature = `${track.type}:${directional ? 'dir' : 'neutral'}:${track.lowConfidence ? 'low' : 'ok'}:${track.trackState}`;
+    const signature = `${track.type}:${directional ? 'dir' : 'neutral'}`;
     if (entry.glyphSignature !== signature) {
       entry.glyphSignature = signature;
       glyph.innerHTML = targetGlyphMarkup(track.type, directional);
@@ -1213,14 +1215,14 @@ export class MapView {
     if (track.count > 1) {
       badge.style.display = '';
       badgeText.textContent = track.count > 99 ? '99+' : String(track.count);
-      badge.setAttribute('transform', 'translate(12,-12)');
+      badge.setAttribute('transform', 'translate(14,-14)');
+      badgeText.style.fontSize = track.count > 99 ? '7.5px' : '';
     } else {
       badge.style.display = 'none';
     }
 
     el.setAttribute('aria-label', `${meta.label}, ${track.count > 1 ? `${track.count} од.` : '1 ціль'}, ${track.place}`);
 
-    const hiddenByType = Boolean(this.visibleTypes && !this.visibleTypes.has(track.type));
     entry.trajectoryEl.style.setProperty('--trajectory-color', meta.color);
     entry.trajectoryEl.style.display = hiddenByType ? 'none' : '';
     if (hiddenByType) entry.forecastEl.style.display = 'none';
@@ -1245,7 +1247,7 @@ export class MapView {
       }
       return;
     }
-    const signature = `${track.id}:${points.length}:${points[0][0]},${points[0][1]}:${points[points.length - 1][0]},${points[points.length - 1][1]}`;
+    const signature = `${track.type}:${track.lowConfidence}:${points.join(';')}`;
     if (entry.trajectorySignature === signature) return;
     entry.trajectorySignature = signature;
 
@@ -1330,6 +1332,9 @@ export class MapView {
   /** Вмикає/вимикає плавні анімації руху цілей (налаштування «Анімації інтерфейсу»). */
   setMotion(enabled) {
     this.motionEnabled = enabled !== false;
+    if (!this.motionEnabled) {
+      for (const entry of this._animating) this._snapTarget(entry);
+    }
   }
 
   setVisibleTypes(typesSet) {

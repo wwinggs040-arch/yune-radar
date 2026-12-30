@@ -1254,3 +1254,43 @@ html[data-theme='ember'] .map-radar-sweep {
     display: none;
   }
 }
+
+/* Сріблясті силуети без окремого фільтра на кожній цілі. */
+#app .target__plate {
+  fill: #0c0c10;
+  fill-opacity: .86;
+  stroke: #ffffff60;
+  stroke-width: 1;
+}
+#app .target:is(:hover,:focus-visible,.is-selected) .target__plate {
+  fill-opacity: 1;
+  stroke: white;
+  stroke-width: 2;
+}
+#app .target__ring, #app .target__pulse, #app .target-glyph__arm { stroke: #eee }
+#app .target__badge circle { fill: #fff; stroke: #111 }
+#app .target__badge text { font-weight: 900; fill: #080808 }
+#app .target-glyph__facet { fill: #626771; stroke: none }
+#app .target__glyph .target-glyph__flame { fill: #e2e2e6; filter: none }
+#app .target__glyph .target-glyph__hole { fill: #18191d }
+#app .target .target__halo { display: none }
+#app .map-shell.is-moving :is(.target__pulse,.target-glyph__flame) { animation-play-state: paused }
+#app .layerbar__inner {
+  padding: 5px;
+  background: linear-gradient(135deg,#ffffff17,transparent),#09090bd4;
+  border-color: #ffffff3b;
+}
+#app .layerbar .layer-chip { min-height: 31px; font-size: 11.5px; gap: 6px }
+#app .layerbar .layer-chip.is-active { background: #f6f6f7; color: #101012 }
+#app .layerbar .layer-chip.is-active .static-glyph { color: black !important }
+#app .layerbar .layer-chip.is-active .layer-chip__glyph { filter: none }
+#app .layerbar .layer-chip.is-active :is(.target-glyph__hole,.target-glyph__facet) { fill: #fafafa }
+#app .layer-chip__glyph .static-glyph { width: 20px; height: 23px }
+#app .layerbar .layer-chip__count { min-width: 19px; padding: 2px 5px; font-variant-numeric: tabular-nums }
+#app .forecast__label { font-size: 10px; stroke-width: 3px; letter-spacing: 0 }
+#app .forecast.is-selected .forecast__dot { stroke: #111; stroke-width: 1.7px }
+@media (max-width: 560px) {
+  #app .layerbar .layer-chip { min-height: 34px }
+  #app .map-controls { bottom: calc(87px + env(safe-area-inset-bottom, 0px)) }
+  #app .layerbar { bottom: calc(34px + env(safe-area-inset-bottom, 0px)) }
+}

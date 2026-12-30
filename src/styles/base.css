@@ -3131,3 +3131,74 @@ html[data-theme='ember'] {
     font-size: 10.5px;
   }
 }
+
+/* Вкладки залежать від ширини панелі, зокрема у горизонтальному режимі. */
+#app .panel { container: sidebar / inline-size; min-width: 0 }
+#app .tabs {
+  grid-template-columns: 1.18fr .9fr 1fr;
+  padding: 4px;
+  gap: 3px;
+  background: #08080a80;
+  border-color: #ffffff24;
+}
+#app .tabs .tab {
+  padding: 8px 3px;
+  gap: 5px;
+  min-height: 37px;
+  font-size: 12px;
+  border-color: transparent;
+  background: transparent;
+  color: #d6d6da;
+}
+#app .tabs .tab:hover { background: #ffffff14; color: white }
+#app .tabs .tab.is-active {
+  background: linear-gradient(#fff,#e4e4e7);
+  color: #111;
+  box-shadow: 0 2px 5px #0005;
+}
+#app .tabs .tab__count {
+  padding: 4px 5px;
+  min-width: 20px;
+  font: 800 10px/1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+#app .tabs .tab.is-active .tab__count { color: white; background: #18181b }
+#app .tab:focus-visible, #app .layer-chip:focus-visible, #app .segmented__btn:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 1px;
+}
+#app .alert-toolbar .search { flex-basis: 204px; border-radius: 12px }
+#app .alert-toolbar .search__input { background: #ffffff08; border-color: #ffffff26 }
+#app .alert-toolbar .search__input:focus { border-color: #ffffff99; background: #ffffff14 }
+#app .alert-toolbar .segmented { flex: 1 0 auto }
+#app .alert-toolbar .segmented__btn { flex: 1; min-height: 28px }
+#app .stat__value { letter-spacing: -.04em }
+#app .stat__hint { margin-top: auto; padding-top: 3px }
+#app .stat__label { margin: 3px 0 0; font-size: 11.5px }
+#app .hero__legend { width: max-content; max-width: 100cqi; gap: 6px 10px }
+@container sidebar (max-width: 340px) {
+  #app .tabs .tab__icon { display: none }
+  #app .tabs .tab { font-size: 11.5px; gap: 4px }
+  #app .stat { padding: 9px 7px }
+  #app .stat__value { font-size: 18px }
+  #app .stat__icon { top: 8px; right: 7px }
+  #app .stat__label { font-size: 11px }
+}
+@container sidebar (max-width: 286px) {
+  #app .tabs .tab { font-size: 10px; padding-inline: 1px; gap: 2px }
+  #app .stat__icon { display: none }
+  #app .hero__legend { font-size: 9px }
+}
+@media (min-width: 961px) {
+  #app .hero { height: clamp(192px, 27vh, 250px) }
+  #app .hero__content { width: 78%; padding: 12px 14px }
+  #app .hero__title { font-size: clamp(23px, 3.1vh, 29px) }
+  #app .hero__sub { font-size: 11.5px; line-height: 1.4; margin-top: 6px }
+  #app .hero__legend { margin-top: 7px }
+}
+@media (min-width: 961px) and (max-height: 760px) {
+  #app .panel { gap: 8px }
+  #app .hero { height: 150px }
+  #app .hero__sub { display: none }
+  #app .hero__title { font-size: 22px }
+}

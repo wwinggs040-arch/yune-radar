@@ -553,6 +553,7 @@ function switchTab(tab, { focus = false } = {}) {
     if (!btn) continue;
     btn.classList.toggle('is-active', isActive);
     btn.setAttribute('aria-selected', String(isActive));
+    btn.tabIndex = isActive ? 0 : -1;
     const panel = $(`panel-${name}`);
     if (panel) panel.hidden = !isActive;
     if (isActive && focus) btn.focus({ preventScroll: true });
@@ -1193,12 +1194,26 @@ function chipInnerHtml(type, meta) {
   return type ? `<span class="chip__glyph">${targetStaticGlyph(type, meta.color)}</span>` : '<span class="chip__dot"></span>';
 }
 
+// Зберігаємо фокус і прокрутку фільтрів між оновленнями.
+function updateFilterButtons(container, markup) {
+  if (container._markup === markup) return;
+  const focused = container.contains(document.activeElement) ? document.activeElement.dataset.type : null;
+  const scroll = container.scrollLeft;
+  container.innerHTML = markup;
+  container._markup = markup;
+  container.scrollLeft = scroll;
+  if (focused != null) {
+    const buttons = [...container.querySelectorAll('button')];
+    (buttons.find(btn => btn.dataset.type === focused) || buttons[0])?.focus({ preventScroll: true });
+  }
+}
+
 function renderTargetChips() {
   const container = $('target-chips');
   const snap = state.tracks;
   if (!snap?.hasData || snap.stats.totalUnits === 0) {
     container.hidden = true;
-    container.innerHTML = '';
+    updateFilterButtons(container, '');
     return;
   }
   container.hidden = false;
@@ -1219,14 +1234,14 @@ function renderTargetChips() {
       </button>`,
     );
   }
-  container.innerHTML = parts.join('');
+  updateFilterButtons(container, parts.join(''));
 }
 
 function renderLayerbar() {
   const container = $('layerbar-inner');
   const snap = state.tracks;
   if (!snap?.hasData || snap.stats.totalUnits === 0) {
-    container.innerHTML = '';
+    updateFilterButtons(container, '');
     $('layerbar').hidden = true;
     return;
   }
@@ -1248,7 +1263,7 @@ function renderLayerbar() {
       </button>`,
     );
   }
-  container.innerHTML = parts.join('');
+  updateFilterButtons(container, parts.join(''));
 }
 
 function createTargetRow() {
@@ -1542,7 +1557,7 @@ function onTracksUpdate(snapshot) {
     const presentSet = new Set(present);
     const next = new Set([...state.typeFilters].filter((type) => presentSet.has(type)));
     const normalized = next.size === 0 || next.size === presentSet.size ? null : next;
-    if (normalized !== state.typeFilters) {
+    if (normalized === null || normalized.size !== state.typeFilters.size) {
       state.typeFilters = normalized;
       state.map?.setVisibleTypes(state.typeFilters);
       saveFilterPrefs();
@@ -1920,6 +1935,15 @@ function bindUi() {
   }
 
   // Вкладки
+  document.querySelector('.tabs').addEventListener('keydown', (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const index = APP_TABS.indexOf(state.tab);
+    const keys = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: APP_TABS.length - 1 };
+    if (!Object.hasOwn(keys, event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    switchTab(APP_TABS[(keys[event.key] + APP_TABS.length) % APP_TABS.length], { focus: true });
+  });
   $('tab-alerts').addEventListener('click', () => switchTab('alerts'));
   $('tab-targets').addEventListener('click', () => switchTab('targets'));
   $('tab-analytics').addEventListener('click', () => switchTab('analytics'));
