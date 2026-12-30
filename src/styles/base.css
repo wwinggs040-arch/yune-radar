@@ -3236,3 +3236,83 @@ html[data-theme='ember'] {
 #data-dialog a { text-decoration: underline; text-underline-offset: 3px; font-size: 12px; color: white }
 #note-status { font-size: 11px }
 @media(max-width:425px) { #conn-status::after { display: none } }
+
+/* Навігація та рівні тривог */
+#app .panel .tabs {
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  background: linear-gradient(165deg,#26262beF,#101013f7);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 4px 16px #0005, inset 0 1px #ffffff12;
+}
+#app :is(.tabpanel,.alert-row,.target-row) { scroll-margin-top: 60px }
+#app .quickstats .stat--red .stat__icon { color: #ff8185 }
+#app .quickstats .stat--amber .stat__icon { color: #ffda77 }
+#app #panel-alerts .alert-row {
+  background: linear-gradient(130deg,#ffffff09,transparent),#0b0b0e8c;
+  border-color: #ffffff1f;
+  padding: 12px;
+  grid-template-columns: 3px minmax(0,1fr);
+}
+#app #panel-alerts .alert-row:is(:hover,:focus-visible,.is-active) {
+  background-color: #ffffff12;
+  border-color: #ffffff66;
+}
+#app .alert-row__bar { background: #ff666c; border-radius: 8px }
+#app .alert-row--yellow .alert-row__bar { background: #ffd05b }
+#app .alert-row__name { font-size: 14px }
+#app .alert-row .pill { font-size: 10px; letter-spacing: 0; max-width: 45%; white-space: normal; text-align: center }
+#app .alert-row .pill--red { color: #ffb6b9; background: #ff565618; border-color: #ff77773d }
+#app .alert-row .pill--yellow { color: #ffe19a; background: #ffcc4414; border-color: #ffcc4440 }
+#app .alert-row__meta, #app .alert-row__timer { color: #c7c7cc }
+#app .alert-row__timer { font-variant-numeric: tabular-nums }
+#app .alert-toolbar .segmented__btn:not(.is-active) { color: #d4d4d8 }
+#app .alert-toolbar .segmented__btn.is-active { background: #fff; color: #111 }
+#app #alert-filter [data-filter]:not([data-filter=all])::before {
+  content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+  background: #ff6168; margin-right: 6px; vertical-align: 1px;
+}
+#app #alert-filter [data-filter=yellow]::before { background: #ffca43 }
+#app .search__input::placeholder { color: #b4b4bb }
+#app .alert-note:not(.alert-note--danger) { color: #dedee3; border-color: #ffffff20; background: #ffffff08 }
+@media (max-width:960px) {
+  #app .panel .tabs { top: calc(58px + env(safe-area-inset-top,0px)) }
+  #app :is(.tabpanel,.alert-row,.target-row) { scroll-margin-top: calc(114px + env(safe-area-inset-top,0px)) }
+  #app .map-shell { scroll-margin-top: calc(58px + env(safe-area-inset-top,0px)) }
+  #app .panel { gap: 9px; padding-top: 10px }
+  #app .hero { height: 132px }
+  #app .hero__content { padding: 10px 14px; width: 85% }
+  #app .hero__title { font-size: 22px }
+  #app .hero__sub { display: none }
+  #app .hero__legend { margin-top: 7px }
+  #app .hero__img { object-position: 48% 30% }
+  #app .winter-trim { max-width: 88px }
+  #app .alert-toolbar .search__input { height: 41px; font-size: 16px }
+  #app .alert-toolbar .search { flex-basis: 264px }
+  #app .tabs .tab { min-height: 40px }
+}
+
+/* Стан джерел */
+#app #data-dialog {
+  width: min(432px,94vw); max-height: min(90dvh,820px);
+  background: radial-gradient(ellipse at top left,#35353c88,transparent 55%),#111115f5;
+  border-color: #ffffff38; box-shadow: inset 0 1px #ffffff20,0 24px 90px #000b;
+  padding: clamp(14px,4vw,23px);
+}
+#data-dialog header { margin-bottom: 12px }
+#data-dialog .feed-list { background: #ffffff06; border-radius: 16px; padding: 0 14px }
+#data-dialog .feed-list div { align-items: center; padding: 11px 0; gap: 3px }
+#data-dialog .feed-list strong { font-size: 14px }
+#data-dialog .feed-list span { background: #ffffff0c; padding: 3px 9px; border-radius: 12px; font-size: 11px }
+#data-dialog .feed-list span::before {
+  content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 6px; vertical-align: 1px;
+}
+#data-dialog h3 { border-top: 1px solid #ffffff22; padding-top: 15px; display: flex; align-items: center; gap: 9px }
+#data-dialog h3 span { display: flex }
+#data-dialog label { font-size: 11px; color: #c8c8d0 }
+#data-dialog textarea { border-radius: 13px; padding: 12px; font-size: 16px }
+#data-dialog textarea:focus { outline: 1px solid #fff }
+#data-dialog #data-refresh { min-height: 40px; font-size: 13px }
+#data-dialog button:disabled { opacity: .65 }
+#data-dialog footer a { padding-block: 5px }

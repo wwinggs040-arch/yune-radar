@@ -419,8 +419,20 @@ function bindDataDialog() {
       message.textContent = 'Стерто';
     } catch { message.textContent = 'Не вдалося стерти'; }
   };
-  $('conn-status').onclick = () => {
+  const legend = $('map-legend');
+  legend.open = window.matchMedia('(min-width: 1180px) and (min-height: 700px)').matches;
+  legend.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && legend.open) {
+      event.stopPropagation();
+      legend.open = false;
+    }
+  });
+  $('map-hud').onclick = $('conn-status').onclick = () => {
+    // У повноекранному режимі діалог має бути всередині карти.
+    const parent = fullscreenElement() === $('map-shell') ? $('map-shell') : $('app');
+    if (dialog.parentElement !== parent) parent.append(dialog);
     dialog.showModal();
+    dialog.scrollTop = 0;
     refreshStatusUi();
   };
   $('data-close').onclick = () => dialog.close();

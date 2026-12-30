@@ -1294,3 +1294,34 @@ html[data-theme='ember'] .map-radar-sweep {
   #app .map-controls { bottom: calc(87px + env(safe-area-inset-bottom, 0px)) }
   #app .layerbar { bottom: calc(34px + env(safe-area-inset-bottom, 0px)) }
 }
+
+#app #map-hud {
+  pointer-events: auto; cursor: pointer; text-align: left; color: white;
+  background: linear-gradient(130deg,#ffffff15,transparent),#0c0c11bd;
+}
+#map-hud .map-hud__text > span { display: block }
+#map-hud .map-hud__sub { color: #dfdfe3 }
+#map-hud .hud-more { font: 22px/1 var(--font-ui); opacity: .8 }
+#app #map-hud:is(:hover,:focus-visible), #app #map-legend:hover { border-color: #ffffff78 }
+#app #map-legend {
+  display: block; padding: 0; pointer-events: auto; background: #101014cf;
+  color: white; max-height: calc(100% - 165px); overflow: auto;
+}
+#map-legend summary {
+  display: flex; align-items: center; gap: 8px; padding: 11px 13px;
+  font: 750 12px/1.3 var(--font-ui); cursor: pointer; list-style: none;
+}
+#map-legend summary::-webkit-details-marker { display: none }
+#map-legend summary span { display: flex }
+#map-legend summary::after {
+  content: ''; width: 6px; height: 6px; margin-left: auto;
+  border: solid #ddd; border-width: 1.5px 1.5px 0 0; transform: translateY(2px) rotate(-45deg);
+}
+#map-legend[open] summary::after { transform: translateY(-2px) rotate(135deg) }
+#map-legend .map-legend__row { margin: 0 13px 7px; font-size: 11.5px; color: #eee }
+#map-legend .map-legend__row:last-child { margin-bottom: 12px }
+@media (max-width:960px) {
+  #app #map-legend { left: max(10px,env(safe-area-inset-left,0px)); bottom: calc(89px + env(safe-area-inset-bottom,0px)) }
+  #app #map-hud { max-width: calc(100% - 78px); gap: 7px }
+  #app .map-zoom-readout { padding: 4px; min-width: 35px }
+}

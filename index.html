@@ -50,7 +50,7 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
   backdrop-filter:blur(16px);
 }
 #app .topbar { border-width:0 0 1px; background:#09090a91; box-shadow:inset 0 -1px #ffffff08 }
-#app :is(.panel > :not(.hero),.topbar,.settings,.map-hud,.map-compass,.map-controls,.layerbar,.map-loading,.tooltip,.toast-stack,.map-attribution) { filter:grayscale(1) }
+#app :is(.panel > :not(.hero,#panel-alerts,.quickstats),.topbar,.settings,.map-hud,.map-compass,.map-controls,.layerbar,.map-loading,.tooltip,.toast-stack,.map-attribution) { filter:grayscale(1) }
 #app :is(.topbar,.panel,.settings,.layerbar,.glass,.map-controls) * { text-shadow:none; box-shadow:none }
 #app :is(.topbar,.panel,.settings,.layerbar,.glass,.map-controls) :is(svg,i,.status-pill__dot,.hero__title span,.static-glyph) { filter:none }
 #app .topbar::after, #app .hero::before, #app .hero__shade::after { display:none }
@@ -380,13 +380,14 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
           </div>
 
           <!-- HUD: час оновлення -->
-          <div class="map-hud glass" id="map-hud">
+          <button type="button" class="map-hud glass" id="map-hud" aria-haspopup="dialog" aria-controls="data-dialog" title="Стан джерел та моє укриття">
             <span class="map-hud__dot" id="hud-dot"></span>
-            <div class="map-hud__text">
-              <div class="map-hud__title" id="hud-title">ОНОВЛЕНО О --:--:--</div>
-              <div class="map-hud__sub" id="hud-sub">очікуємо дані джерела…</div>
-            </div>
-          </div>
+            <span class="map-hud__text">
+              <span class="map-hud__title" id="hud-title">ОНОВЛЕНО О --:--:--</span>
+              <span class="map-hud__sub" id="hud-sub">очікуємо дані джерела…</span>
+            </span>
+            <span class="hud-more" aria-hidden="true">›</span>
+          </button>
 
           <!-- Банер балістичної загрози -->
           <div class="ballistic" id="ballistic-banner" role="alert" hidden>
@@ -410,13 +411,13 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
           </div>
 
           <!-- Легенда рівнів тривоги -->
-          <div class="map-legend glass" id="map-legend" aria-label="Легенда рівнів тривоги">
-            <div class="map-legend__title">Рівень загрози</div>
+          <details class="map-legend glass" id="map-legend" aria-label="Легенда рівнів тривоги">
+            <summary><span data-icon="layers"></span>Легенда</summary>
             <div class="map-legend__row"><i class="swatch swatch--red"></i><span>Повітряна тривога</span></div>
             <div class="map-legend__row"><i class="swatch swatch--yellow"></i><span>Жовтий рівень</span></div>
             <div class="map-legend__row"><i class="swatch swatch--idle"></i><span>Без тривоги</span></div>
             <div class="map-legend__row map-legend__row--forecast"><i class="swatch swatch--forecast"></i><span>Прогноз руху (пунктир)</span></div>
-          </div>
+          </details>
 
           <!-- Фільтр шарів цілей -->
           <div class="layerbar" id="layerbar" role="group" aria-label="Фільтр типів цілей на карті">
@@ -453,13 +454,13 @@ html[data-theme=ember] { --accent-a-soft:#ffffff09; --accent-b:#999 }
           <div><small>YUNE RADAR</small><h2 id="data-title">Стан даних</h2></div>
           <button class="icon-btn" type="button" data-icon="x" aria-label="Закрити" id="data-close"></button>
         </header>
-        <p>Останнє отримання даних за київським часом</p>
+        <p>Час отримання даних · Київ</p>
         <div class="feed-list" id="feed-list"></div>
         <button type="button" id="data-refresh">Оновити всі джерела</button>
         <p>Затримка даних не означає відбій. Стежте за офіційними сповіщеннями.</p>
-        <h3>Моє укриття</h3>
+        <h3><span data-icon="shield"></span>Моє укриття</h3>
         <p>Заздалегідь завантажте мапу укриттів у Дії в розділі «Незламність».</p>
-        <label for="shelter-note">Моя нотатка · лише в цьому браузері</label>
+        <label for="shelter-note">Нотатка зберігається лише в цьому браузері</label>
         <textarea id="shelter-note" rows="2" maxlength="350" placeholder="Наприклад, де вхід або запасний маршрут"></textarea>
         <div class="note-row">
           <button type="button" id="note-save">Зберегти</button>
