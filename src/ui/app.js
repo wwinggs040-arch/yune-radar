@@ -1,3 +1,4 @@
+import { freshness } from '../core/freshness.js';
 import { createAlertNormalizer, createEmptyAlertsSnapshot, normalizeName } from '../core/alerts.js';
 import { AlertsService } from '../core/alerts-service.js';
 import { TracksService } from '../core/tracks-service.js';
@@ -396,75 +397,78 @@ function updateZoomReadout(k) {
 
 /* ─────────────────────────── Статус, HUD, годинник ─────────────────────────── */
 
-function computeConnection() {
-  const a = state.alerts;
-  const t = state.tracks;
-  const aConn = a.connection || (a.hasData ? 'live' : 'connecting');
-  const tConn = t?.connection || 'connecting';
-  const anyData = Boolean(a.hasData || t?.hasData);
-  if (!anyData) {
-    if (a.error || t?.error) return 'offline';
-    return 'connecting';
-  }
-  if (aConn === 'offline' || tConn === 'offline' || aConn === 'stale' || tConn === 'stale' || a.stale || t?.stale) return 'stale';
-  if ((a.hasData || aConn === 'live') && (t?.hasData || tConn === 'live')) return 'live';
-  return 'connecting';
+function bindDataDialog() {
+  const dialog = $('data-dialog');
+  const note = $('shelter-note');
+  const message = $('note-status');
+  const storageKey = 'yune.shelterNote.v1';
+  try { note.value = localStorage.getItem(storageKey) || ''; }
+  catch { message.textContent = 'Сховище недоступне'; }
+  note.oninput = () => { message.textContent = 'Не збережено'; };
+  $('note-save').onclick = () => {
+    try {
+      localStorage.setItem(storageKey, note.value);
+      message.textContent = 'Збережено';
+    } catch { message.textContent = 'Не вдалося зберегти'; }
+  };
+  $('note-remove').onclick = () => {
+    if (!confirm('Стерти нотатку про укриття?')) return;
+    try {
+      localStorage.removeItem(storageKey);
+      note.value = '';
+      message.textContent = 'Стерто';
+    } catch { message.textContent = 'Не вдалося стерти'; }
+  };
+  $('conn-status').onclick = () => {
+    dialog.showModal();
+    refreshStatusUi();
+  };
+  $('data-close').onclick = () => dialog.close();
+  $('data-refresh').onclick = () => state.alertsService ? $('btn-refresh').click() : location.reload();
+  window.addEventListener('offline', refreshStatusUi);
 }
 
+const feedLabels = { live: 'Актуальні', paused: 'Пауза', connecting: 'Очікування', offline: 'Немає зв’язку', stale: 'Застарілі' };
+
 function refreshStatusUi() {
-  const conn = computeConnection();
-  const app = $('app');
-  app.dataset.connection = conn;
-
+  const { connection: conn, rows } = freshness(state, Date.now(), navigator.onLine !== false);
+  if ($('data-dialog').open) {
+    const list = $('feed-list');
+    for (const row of rows) {
+      let line = $('feed-' + row.key);
+      if (!line) {
+        line = document.createElement('div');
+        line.id = 'feed-' + row.key;
+        line.innerHTML = '<strong></strong><span></span><time></time>';
+        line.firstChild.textContent = row.name;
+        list.append(line);
+      }
+      line.dataset.state = row.status;
+      line.children[1].textContent = feedLabels[row.status];
+      line.lastChild.textContent = row.at ? formatKyivTime(row.at, true) + ' · ' + formatRelative(row.at) : 'Ще немає даних';
+    }
+  }
   const pill = $('conn-status');
-  pill.dataset.state = conn;
-  const labels = {
-    live: 'LIVE',
-    stale: 'ЗАСТАРІЛІ',
-    offline: 'ОФЛАЙН',
-    connecting: 'З’ЄДНАННЯ',
-  };
-  $('conn-status-text').textContent = labels[conn];
-  pill.title =
-    conn === 'live'
-      ? 'Дані оновлюються в реальному часі'
-      : conn === 'stale'
-        ? 'Джерело тимчасово недоступне — показано останні відомі дані'
-        : conn === 'offline'
-          ? 'Немає зв’язку з джерелом даних'
-          : 'Підключення до джерела даних…';
-
-  const hud = $('map-hud');
-  const dot = $('hud-dot');
-  hud.classList.remove('is-live', 'is-stale', 'is-offline', 'is-connecting');
-  hud.classList.add(`is-${conn}`);
+  const label = { live: 'LIVE', stale: 'ЗАТРИМКА', offline: 'ОФЛАЙН', connecting: 'З’ЄДНАННЯ' }[conn];
+  if (pill.dataset.state !== conn || $('conn-status-text').textContent !== label) {
+    $('app').dataset.connection = pill.dataset.state = conn;
+    $('conn-status-text').textContent = label;
+    pill.title = 'Стан джерел та моє укриття';
+    pill.setAttribute('aria-label', label + ' · ' + pill.title);
+    const hud = $('map-hud');
+    hud.classList.remove('is-live', 'is-stale', 'is-offline', 'is-connecting');
+    hud.classList.add('is-' + conn);
+  }
   const title = $('hud-title');
   const sub = $('hud-sub');
-
-  const a = state.alerts;
-  const t = state.tracks;
-  const fetchedCandidates = [a.fetchedAt, t?.fetchedAt].filter((v) => Number.isFinite(v) && v > 0);
-  const latest = fetchedCandidates.length ? Math.max(...fetchedCandidates) : null;
-
-  if (conn === 'connecting' || latest == null) {
-    title.textContent = 'ОЧІКУЄМО ДАНІ ДЖЕРЕЛА';
-    sub.textContent = 'перше підключення до RadarUA…';
-    dot.setAttribute('aria-hidden', 'true');
-    return;
-  }
-
-  const time = formatKyivTime(latest, true);
+  const problem = rows.filter(r => r.status !== 'live');
+  const alertTime = rows[0].at;
   if (conn === 'live') {
-    title.textContent = `ОНОВЛЕНО О ${time}`;
-    sub.textContent = a.paused
-      ? 'автооновлення тривог призупинено джерелом · київський час'
-      : `${formatRelative(latest, Date.now())} · київський час · автооновлення`;
-  } else if (conn === 'stale') {
-    title.textContent = `ОСТАННІ ДАНІ О ${time}`;
-    sub.textContent = 'джерело тимчасово недоступне · показано останні відомі дані';
+    title.textContent = 'ТРИВОГИ · ' + formatKyivTime(alertTime, true);
+    sub.textContent = formatRelative(alertTime) + ' · київський час · автооновлення';
   } else {
-    title.textContent = latest ? `НЕМАЄ ЗВ’ЯЗКУ · ДАНІ О ${time}` : 'НЕМАЄ ЗВ’ЯЗКУ З ДЖЕРЕЛОМ';
-    sub.textContent = 'повторна спроба підключення…';
+    title.textContent = conn === 'offline' ? 'НЕМАЄ ЗВ’ЯЗКУ' : conn === 'connecting' ? 'ОЧІКУЄМО ДАНІ' : 'ЗАТРИМКА ДАНИХ';
+    sub.textContent = conn === 'offline' ? 'Перевірте офіційні сповіщення' : problem.map(r => r.name).join(' · ');
   }
 }
 
@@ -2025,9 +2029,13 @@ function bindUi() {
 
   $('btn-refresh').addEventListener('click', () => {
     const btn = $('btn-refresh');
+    $('data-refresh').disabled = true;
+    $('data-refresh').textContent = 'Оновлюємо…';
     btn.classList.add('is-spinning');
     clearTimeout(refreshSpinTimer);
     Promise.allSettled([state.alertsService?.refreshNow(), state.tracksService?.refreshNow(), state.ballisticService?.refreshNow()]).finally(() => {
+      $('data-refresh').disabled = false;
+      $('data-refresh').textContent = 'Оновити всі джерела';
       refreshSpinTimer = setTimeout(() => btn.classList.remove('is-spinning'), 500);
     });
   });
@@ -2049,7 +2057,7 @@ function bindUi() {
 
   // Гарячі клавіші
   window.addEventListener('keydown', (event) => {
-    if ($('settings-dialog')?.open) return;
+    if ($('settings-dialog')?.open || $('data-dialog').open) return;
     const target = event.target;
     const typing = target instanceof HTMLElement && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
     if (event.key === 'Escape') {
@@ -2146,6 +2154,7 @@ async function loadSettlements() {
 
 export async function startApp() {
   hydrateIcons();
+  bindDataDialog();
   notifier = new AlertNotifier();
   uiPrefs = loadUiPrefs();
   applyUiPrefs();

@@ -47,6 +47,7 @@ export class BallisticService extends PollingService {
       text,
       updatedAt: toTimestamp(data.updatedAt ?? data.since ?? data.startedAt, null),
       receivedAt: Date.now(),
+      fetchedAt: toTimestamp(data._proxy?.fetchedAt, Date.now()),
       loading: false,
       hasData: true,
       error: null,
